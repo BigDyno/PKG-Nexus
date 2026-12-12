@@ -24,6 +24,8 @@ pub enum Stage {
 pub struct Report {
     pub stage: Stage,
     pub served: u64,
+    pub advance: bool,
+    pub elapsed_ms: u64,
     pub rate: u64,
     pub progress: Option<Progress>,
     pub fault: Option<Fault>,
@@ -49,6 +51,8 @@ impl Default for Report {
         Self {
             stage: Stage::Checking,
             served: 0,
+            advance: false,
+            elapsed_ms: 0,
             rate: 0,
             progress: None,
             fault: None,
@@ -103,6 +107,7 @@ async fn drive(
         _ = &mut *cancel => return Err(Fault::Cancelled),
         result = receiver.probe() => { result?; }
     }
+    let expected = package.metadata().size;
     let mut server = Server::listen(
         receiver.local,
         *receiver.remote.ip(),
@@ -163,6 +168,7 @@ async fn drive(
                         let (since, previous) = history[0];
                         report.rate = ((bytes - previous) as f64 / now.duration_since(since).as_secs_f64()) as u64;
                         history.push_back((now, bytes));
+                        report.elapsed_ms=start.elapsed().as_millis() as u64;
                         report.served = bytes;
                         report.sample_requests(&server);
                         measured = Instant::now();
@@ -187,13 +193,41 @@ async fn drive(
                 {
                     active = Instant::now();
                 }
+                report.elapsed_ms = (start.elapsed().as_millis() as u64).max(1);
                 report.progress = Some(progress);
                 if progress.percent == 100.0 {
                     report.stage = Stage::Draining;
                     report.rate = 0;
                     report.fault = None;
                     publish(*report);
+                    if receiver.automatic {
+                        // Keep serving late ranges while checking for a delayed task error.
+                        let verify = async {
+                            time::sleep(Duration::from_secs(4)).await;
+                            receiver.progress(task_id.unwrap()).await
+                        };
+                        let second = tokio::select! {
+                            biased;
+                            _ = &mut *cancel => break Err(Fault::Cancelled),
+                            reply = verify => reply,
+                        };
+                        let exact = |p: &crate::rpi::Progress| {
+                            p.received == Some(expected) && p.total == Some(expected)
+                        };
+                        match second {
+                            Ok(next) if next.percent < 100.0 => {
+                                report.progress = Some(next);
+                                report.stage = Stage::Tracking;
+                                publish(*report);
+                                continue;
+                            }
+                            Ok(next) => report.advance = exact(&progress) && exact(&next),
+                            Err(e @ Fault::ConsoleError(_)) => break Err(e),
+                            Err(_) => break Err(Fault::ProgressUnavailable),
+                        }
+                    }
                     break tokio::select! {
+                        biased;
                         _ = &mut *cancel => Err(Fault::Cancelled),
                         outcome = server.drain() => outcome
                     };
@@ -221,6 +255,7 @@ async fn drive(
     };
     report.served = server.bytes();
     report.sample_requests(&server);
+    report.advance &= result.is_ok() && report.served >= expected && report.not_found == 0;
     drop(server);
     if result != Err(Fault::Cancelled) {
         return result;

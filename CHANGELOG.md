@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 · 2026-12-12
+
+- Keep manual progression by default. Offer saved experimental automatic progression with repeated byte checks, extended callback availability and a conservative stop policy.
+- Bind cancellation to the active entry and preserve receiver configuration across transitions.
+- Add byte-weighted queue progress, transfer ETA, elapsed times, final averages, taskbar progress and optional local completion dialog.
+- Expand mock coverage and check dependency advisories. No new dependencies.
+
 ## 0.2.0 · 2026-12-12
 
 - Add a session queue, native multi-selection, file and folder drops, reorder controls, bulk removal and completion cleanup.

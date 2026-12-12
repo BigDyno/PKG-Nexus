@@ -17,6 +17,8 @@ impl Default for Saved {
                 port: 12801,
                 profile: Profile::Rawblue,
                 recursive: false,
+                automatic: false,
+                notify: false,
                 diagnostics: false,
             },
         }
@@ -88,10 +90,14 @@ mod tests {
         prefs.settings.local = "192.168.0.8".into();
         prefs.settings.profile = Profile::Classic;
         prefs.settings.port = 12800;
+        assert!(!prefs.settings.automatic);
+        prefs.settings.automatic = true;
+        prefs.settings.notify = true;
         prefs.settings.recursive = true;
         prefs.settings.diagnostics = true;
         prefs.write(&path).unwrap();
         let restored = Saved::load(&path).unwrap();
+        assert!(restored.settings.automatic && restored.settings.notify);
         assert_eq!(restored.folder, prefs.folder);
         assert!(restored.settings.recursive && !restored.settings.diagnostics);
         assert_eq!(restored.settings.profile, Profile::Classic);

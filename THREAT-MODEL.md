@@ -1,4 +1,4 @@
-# Threat model for v0.2.0
+# Threat model for v0.2.1
 
 The protected assets are the selected package, unrelated PC files, network credentials, console state, private filenames and availability of the sender. The operator, local Windows installation and build chain are trusted. LAN hosts, HTTP inputs, received JSON and package metadata may be hostile.
 
@@ -13,7 +13,7 @@ The protected assets are the selected package, unrelated PC files, network crede
 | Credential or URL leakage | Local-only diagnostics, strict field allowlist, no server path based on names | Windows may authenticate to user-selected UNC storage. RPI may persist the temporary URL. Opt-in logs reveal task IDs, timing and transfer sizes. |
 | Link loops and excessive scans | Native input, root-to-leaf checks, reparse exclusion, one bounded worker, limits on paths, visits, directories and matches | OS calls on unavailable drives may block. Trust storage providers and share configuration. |
 | Substitution between scan and start | Recheck handle identity, size, timestamps and header. Pin the validated handle for transfer. | Same-identity edits that preserve all checked fields can evade detection. A hostile SMB server can misreport identity. |
-| Stale UI, duplicate submit or premature advancement | Revision checks, protected active row, single active slot, per-run destination, explicit retry, confirmation after bounded draining | A human can confirm too early. RPI can report progress without a completed installation. |
+| Stale UI, duplicate submit or premature advancement | Revision checks, protected active row, single active slot, per-run destination, explicit retry, manual default or opt-in repeated byte checks and bounded draining | A human or the experimental policy can advance too early. RPI can report progress without a completed installation. |
 | Preferences disclosure or tampering | Local versioned settings, lexical validation, no automatic storage or console access, runtime subnet checks | The profile contains private addresses and a folder path. Local account access allows tampering. Review settings before use. |
 | Supply chain compromise | Version locks, advisory checks, license collection and loader hash | Unsigned artifacts depend on trusted local build and distribution. |
 

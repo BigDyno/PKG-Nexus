@@ -160,6 +160,10 @@ struct Settings {
     port: u16,
     profile: Profile,
     recursive: bool,
+    #[serde(default)]
+    automatic: bool,
+    #[serde(default)]
+    notify: bool,
     #[serde(default, skip_serializing)]
     diagnostics: bool,
 }
@@ -171,6 +175,7 @@ impl Settings {
             self.port,
             self.profile,
         )?;
+        let receiver = receiver.with_automatic(self.automatic);
         if self.diagnostics
             && let Some(log) = log
         {
@@ -241,6 +246,7 @@ impl Model {
 
 #[derive(Serialize)]
 struct View {
+    summary: nexus_engine::queue::Summary,
     revision: u64,
     rows: Option<Vec<Row>>,
     active: Option<u64>,
@@ -259,10 +265,11 @@ struct View {
 }
 
 #[tauri::command]
-fn snapshot(state: State<Shared>, revision: Option<u64>) -> View {
+fn snapshot(window: tauri::Window, state: State<Shared>, revision: Option<u64>) -> View {
     let s = state.lock().unwrap();
     let q = &s.queue;
-    View {
+    let view = View {
+        summary: q.summary(),
         revision: q.revision,
         rows: (revision != Some(q.revision)).then(|| q.rows()),
         active: q.active,
@@ -281,7 +288,18 @@ fn snapshot(state: State<Shared>, revision: Option<u64>) -> View {
             .protocol
             .as_ref()
             .is_some_and(|log| !log.failed.load(Ordering::Relaxed)),
-    }
+    };
+    drop(s);
+    use tauri::window::{ProgressBarState, ProgressBarStatus};
+    let _ = window.set_progress_bar(ProgressBarState {
+        status: Some(if view.active.is_some() {
+            ProgressBarStatus::Normal
+        } else {
+            ProgressBarStatus::None
+        }),
+        progress: Some(view.summary.percent.floor() as u64),
+    });
+    view
 }
 
 #[tauri::command]
@@ -455,21 +473,70 @@ fn start(state: State<Shared>, settings: Settings, revision: u64, confirm: bool)
         (receiver, file)
     };
     tauri::async_runtime::spawn(async move {
-        let opened = tokio::task::spawn_blocking(move || file.reopen())
-            .await
-            .unwrap_or(Err(Fault::Internal));
-        match opened {
-            Err(fault) => shared.lock().unwrap().publish(Report {
-                stage: Stage::Failed,
-                fault: Some(fault),
-                ..Report::default()
-            }),
-            Ok(package) => {
-                run(receiver, package, cancel, move |r| {
-                    shared.lock().unwrap().publish(r)
-                })
+        let mut job = (receiver, file, cancel);
+        let mut expected_revision = revision + 1;
+        loop {
+            let (receiver, file, cancel) = job;
+            let opened = tokio::task::spawn_blocking(move || file.reopen())
                 .await
+                .unwrap_or(Err(Fault::Internal));
+            match opened {
+                Err(fault) => shared.lock().unwrap().publish(Report {
+                    stage: Stage::Failed,
+                    fault: Some(fault),
+                    ..Report::default()
+                }),
+                Ok(package) => {
+                    let mut terminal = None;
+                    run(receiver, package, cancel, |r| {
+                        if matches!(
+                            r.stage,
+                            Stage::ReportedComplete | Stage::Stopped | Stage::Failed
+                        ) {
+                            terminal = Some(r);
+                        } else {
+                            shared.lock().unwrap().publish(r)
+                        }
+                    })
+                    .await;
+                    let Some(report) = terminal else { return };
+                    let mut s = shared.lock().unwrap();
+                    let unchanged = s.queue.revision == expected_revision && !s.confirming;
+                    let notify = s.config.as_ref().is_some_and(|c| c.notify);
+                    s.publish(report);
+                    if unchanged && s.queue.can_advance(report) {
+                        let Some(config) = s.config.as_ref().filter(|c| c.automatic) else {
+                            return;
+                        };
+                        let Ok(next) = config.receiver(s.protocol.clone()) else {
+                            s.record("ConnectionFailed", Some(Fault::Interface));
+                            return;
+                        };
+                        let revision = s.queue.revision;
+                        let Ok(reference) = s.queue.begin(revision, true) else {
+                            return;
+                        };
+                        let (sender, rx) = oneshot::channel();
+                        s.cancel = Some(sender);
+                        s.report = None;
+                        s.record("Revalidating", None);
+                        expected_revision = s.queue.revision;
+                        job = (next, reference, rx);
+                        continue;
+                    }
+                    let stats = s.queue.summary();
+                    if notify
+                        && report.stage == Stage::ReportedComplete
+                        && stats.total == stats.completed
+                    {
+                        drop(s);
+                        tauri::async_runtime::spawn_blocking(move || {
+                            rfd::MessageDialog::new().set_title("PKG Nexus").set_description(format!("Queue finished. {} transfers reported complete, {} skipped. Verify installation on the console.",stats.completed,stats.skipped)).show();
+                        });
+                    }
+                }
             }
+            break;
         }
     });
     Ok(())
@@ -484,8 +551,13 @@ fn stop_after(state: State<Shared>) {
     s.record("QueueStopped", None);
 }
 #[tauri::command]
-fn cancel(state: State<Shared>) {
-    if let Some(tx) = state.lock().unwrap().cancel.take() {
+fn cancel(state: State<Shared>, id: u64) {
+    let mut s = state.lock().unwrap();
+    if s.queue.active != Some(id) {
+        return;
+    }
+    s.queue.stop_after();
+    if let Some(tx) = s.cancel.take() {
         let _ = tx.send(());
     }
 }

@@ -27,6 +27,12 @@ cargo build --workspace --release --locked
 | Authorization | Wrong peer, invalid path, traversal, query strings, invalid method and old token after server restart |
 | Session | Single direct submission, poll failure and recovery, separate PC and console metrics, uncertain replies, stop with ID, cancel during submission and URL revocation |
 
+## v0.2.1 results on 2026-12-12
+
+52 engine and two desktop tests passed in both profiles. Three Node tests passed. Rustfmt, strict Clippy, TypeScript, Prettier, Vite, debug and release compilation passed. npm audit reported zero vulnerabilities and cargo-deny reported advisories OK for Windows GNU. Windows symlink privilege remained unavailable. The junction test ran.
+
+New cases exercise two sequential automatic submissions with fresh URLs on the same mock receiver, percentage-only review, missing verification, delayed console error, cancellation during verification, Stop After Current and unequal-size weighting. The settings round trip now checks manual defaults and opt-in persistence. Existing tests cover manual confirmation, callback queries, late arrivals, drain timeout, ambiguous POST handling and active item protection. These tests use the engine and queue policy, not a physical console or an end-to-end desktop transfer.
+
 ## v0.2.0 results on 2026-12-12
 
 All 45 engine and two desktop tests passed in both debug and release. All three Node tests passed. Strict Clippy, Rust formatting, TypeScript, Prettier, Vite and both workspace builds succeeded. See TEST-RESULTS.txt for actual command output. These are 50 distinct tests. Repeating the Rust tests in release verifies the optimized code.

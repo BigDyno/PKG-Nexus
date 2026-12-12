@@ -455,3 +455,35 @@ dialog .line {
     height: 22px;
   }
 }
+.overall {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.overall progress {
+  min-width: 48px;
+}
+.overall b {
+  color: var(--mint);
+}
+.uncertain {
+  color: #ffce70;
+}
+.cancelled {
+  color: #a4b3c8;
+}
+header label {
+  margin-right: 12px;
+}
+@media (max-width: 900px) {
+  header label {
+    margin-right: 0;
+  }
+  .overall {
+    gap: 6px;
+    font-size: 11px;
+  }
+}

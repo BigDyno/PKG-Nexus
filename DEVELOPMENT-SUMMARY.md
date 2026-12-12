@@ -1,29 +1,29 @@
-# PKG Nexus v0.2.0 development summary
+# PKG Nexus v0.2.1 development summary
 
-12 December 2026 · Windows x64 · private local build
+12 December 2026 · Windows x64 · local checkpoint `4106db1` preserves v0.2.0.
 
-## Delivered
+## Queue behavior
 
-The working v0.1.2 receiver integration was checkpointed locally as `5f355df`. This release uses the updated working tree. The RPI client, request authorization and query-compatible range handling are preserved. The sender adds a session queue, native multi-file selection, file and folder drops, manual scans with optional recursion, result selection, progress, duplicate filtering, reordering and bulk cleanup. The UI shows validated header information and the rolling PC rate alongside receiver progress.
+Manual confirmation remains the default. Automatic progression is a saved experimental opt-in. It keeps the existing restricted URL alive for four extra seconds and a bounded second progress call before the usual one-second grace and four-second drain. Two received/total pairs must match the file, HTTP production must cover at least the file size and the server must see no 404. Insufficient evidence requires review. A lower second sample resumes tracking. Missing verification, task errors, cancellation or drain failure stop progression.
 
-The operator selects the destination and starts one item. Pending packages hold no open handles. Revalidation checks the path, identity, timestamps, header and length before the selected file can be served. A single active transfer owns the pinned handle. Changes and inaccessible files stop the queue. Retry and skip are explicit local edits. Neither submits a task. The app never automatically repeats an ambiguous installation or deletes existing console tasks.
+Only the captured receiver is used. Its interface is revalidated for each new submission. Queue edits invalidate automatic continuation for that item. Stop and cancellation prevent advancement. Cancellation carries the active row ID. No automatic resubmission, deletion, additional endpoints or new dependencies. The existing query-safe path, random token, peer restrictions and read-only validation remain intact.
 
-## Compatibility and limits
+The compact summary includes completed and skipped counts, weighted progress, remaining bytes, transfer ETA and aggregate rate and duration. Each completed row retains its own rate and duration. PC throughput counts body production separately. Native taskbar progress and an optional local completion dialog use existing APIs.
 
-The previous server compared the request path plus query with a path-only token. This reproduced HTTP 404 locally and explains the V3.58 retest code `0x80991404`. The original failed request was unavailable. The v0.1.2 fix compares only the exact raw authorized path. A subsequent physical run transferred 6,770,851,840 bytes in about 138 seconds at approximately 49.1 MB/s. All 410 requests succeeded, including 407 with queries. All 137 progress polls succeeded. A separate duplicate task rejection (`0x80990015`) needs review in Downloads.
+## Verification and remaining risk
 
-No supported profile establishes successful installation or guarantees the last package request has occurred at 100%. We allow one second of late arrivals and four seconds of draining. A timeout leaves the outcome uncertain. A clean transfer report pauses before the next package for **Confirm & continue**. Keep the console visible. A remote request after shutdown cannot use the expired URL. See [Architecture](ARCHITECTURE.md) for evidence and bounds.
+52 engine, two desktop and three frontend tests passed. Both Rust profiles passed. Formatting, lint, compilation and dependency advisory checks passed. Windows file symlink creation was unavailable. The junction regression ran. See TEST-RESULTS.txt and [Testing](TESTING.md).
 
-One scanner, 2,048 queue entries and 2,048 scan candidates keep memory and disk access bounded. No file watchers, automatic rescans, whole-file hashing or persistent queue. Offline drives may delay cancellation. Trusted Windows storage must supply consistent file identity. Local settings include a private folder and addresses. Keep them private. Package serving uses plaintext on a trusted private IPv4 subnet with a random URL and peer restriction. The Windows package is unsigned and requires WebView2.
+A physical v0.1.2 transfer previously reached 100% on V3.58. No physical connection was made for this release. Neither repeated counters nor a quiet HTTP server proves installation or guarantees no later callbacks. Buffered and repeated reads inflate server counts. Automatic mode may still advance too soon. Receiver variants, taskbar behavior during real transfers and notification delivery require validation. The portable build is unsigned and requires WebView2.
 
-## Verification and recommended hardware checks
+## Focused physical plan
 
-- 45 engine tests and two desktop tests passed in debug and release. Three UI tests passed. Lint, formatting and compilation passed. See TEST-RESULTS.txt and [Testing](TESTING.md).
-- The Windows window was inspected at both supported sizes with an empty queue and six synthetic files. The real junction regression passed. Windows did not grant file symlink creation. Physical drag gestures, real UNC shares, removable storage, high DPI and a clean-machine installation still need manual validation.
-- No physical receiver was contacted for v0.2.0. With explicit authorization, test two independent packages on V3.58. Check late HTTP requests, verify installation at the console, confirm progression manually, then exercise stop after current, cancellation and connectivity loss in separate runs. Check for existing tasks before retry. Validate V3.53 and classic receivers separately.
+1. With explicit authorization, use two independent packages of unequal size on V3.58. Start manually and check that the second item waits. Compare console Downloads, reported bytes and redacted callback times.
+2. In a separately authorized run, opt in to automatic mode. Observe both full samples, late ranges, task IDs, URL expiry, one submission per item, progress weighting, taskbar and finish dialog. Check installation independently on the PS4.
+3. Test Stop After Current and cancellation during verification separately. Interrupt progress polling and verify no replay or second task after uncertainty. Check the console before any retry. Return to manual mode if any callbacks occur after shutdown.
 
 ## Local artifacts
 
-- `artifacts/PKG-Nexus-v0.2.0-windows-x64.zip` contains the portable executable, loader, licenses and documentation.
-- `artifacts/PKG-Nexus-v0.2.0-source.zip` contains the working source, tests, manifests, lockfiles, scripts and documentation.
+- `artifacts/PKG-Nexus-v0.2.1-windows-x64.zip` contains the portable executable, loader, licenses and documentation.
+- `artifacts/PKG-Nexus-v0.2.1-source.zip` contains the working source, tests, manifests, lockfiles, scripts and documentation.
 - Each ZIP has a SHA-256 sidecar and an internal SHA256SUMS.txt. No repository or release was published.

@@ -12,6 +12,8 @@ type Settings = {
   profile: "Rawblue" | "Classic";
   diagnostics: boolean;
   recursive: boolean;
+  automatic: boolean;
+  notify: boolean;
 };
 type Detection = { profile: Settings["profile"]; version: string | null };
 type Progress = {
@@ -21,6 +23,7 @@ type Progress = {
 };
 type Report = {
   stage: string;
+  elapsed_ms: number;
   fault: Fault | null;
   task_id: number | null;
   connections: number | null;
@@ -35,10 +38,21 @@ type Row = {
   meta: Meta;
   status: string;
   percent: number;
+  elapsed_ms: number;
   fault: Fault | null;
 };
 type Preview = [string, Fault | null, Meta | null];
 type View = {
+  summary: {
+    total: number;
+    completed: number;
+    skipped: number;
+    bytes: number;
+    percent: number;
+    remaining: number;
+    finished_ms: number;
+    finished_bytes: number;
+  };
   rows: Row[] | null;
   revision: number;
   active: number | null;
@@ -85,7 +99,7 @@ const faults: Record<string, string> = {
   UnknownSubmission:
     "RPI did not confirm a task ID. Check the console before retrying.",
   ProgressUnavailable:
-    "RPI progress unavailable. Check the console. The package remains available.",
+    "RPI progress unavailable. Check the console before retrying.",
   Expired: "The sharing window expired. Check the console before retrying.",
   Busy: "Wait for the current operation to finish.",
   NoPackage: "The selection changed. Check the package before installing.",
@@ -300,7 +314,7 @@ const List = memo(function List({
         <span>Status</span>
         <span>Order</span>
       </div>
-      {rows.map(({ id, meta, status: s, percent, fault }, i) => {
+      {rows.map(({ id, meta, status: s, percent, fault, elapsed_ms }, i) => {
         const fixed = id === active;
         const invalid =
           typeof fault === "string" &&
@@ -339,14 +353,24 @@ const List = memo(function List({
             </div>
             <div
               className={
-                s === "Uncertain" || s === "Failed"
-                  ? "bad"
-                  : s === "ReportedComplete"
-                    ? "ok"
-                    : ""
+                s === "Uncertain"
+                  ? "uncertain"
+                  : s === "Cancelled"
+                    ? "cancelled"
+                    : s === "Failed"
+                      ? "bad"
+                      : s === "ReportedComplete"
+                        ? "ok"
+                        : ""
               }
             >
               {status[s]} · {Math.floor(percent)}%
+              {s === "ReportedComplete" && elapsed_ms > 0 && (
+                <small>
+                  {bytes((meta.size * 1000) / elapsed_ms)}/s ·{" "}
+                  {duration(Math.round(elapsed_ms / 1000))}
+                </small>
+              )}
               <progress aria-label={meta.name} value={percent} max="100" />
             </div>
             <div className="order">
@@ -404,7 +428,6 @@ const List = memo(function List({
     </div>
   );
 });
-
 function App() {
   const [interfaces, setInterfaces] = useState<Adapter[]>([]);
   const [settings, set] = useState<Settings>({
@@ -414,6 +437,8 @@ function App() {
     profile: "Rawblue",
     diagnostics: false,
     recursive: false,
+    automatic: false,
+    notify: false,
   });
   const [loaded, load] = useState(false);
   const [detected, detect] = useState<Detection | null>(null);
@@ -547,6 +572,13 @@ function App() {
     : testing
       ? "Testing…"
       : "Untested";
+  const stats = view?.summary;
+  const rate =
+    active && r?.elapsed_ms && p?.received
+      ? (1000 * p.received) / r.elapsed_ms
+      : stats?.finished_ms
+        ? (1000 * stats.finished_bytes) / stats.finished_ms
+        : 0;
   const pct = p?.percent ?? 0;
   const display = useMemo(
     () =>
@@ -560,8 +592,26 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small>v0.2.0</small>
+        <small>v0.2.1</small>
         <div className="spacer" />
+        <label title="Experimental. Checks transfer bytes twice but cannot confirm installation. Monitor the console.">
+          <input
+            type="checkbox"
+            disabled={locked}
+            checked={settings.automatic}
+            onChange={(e) => change({ automatic: e.target.checked })}
+          />
+          Auto advance (experimental)
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            disabled={locked}
+            checked={settings.notify}
+            onChange={(e) => change({ notify: e.target.checked })}
+          />
+          Notify on finish
+        </label>
         <span className="lan">
           <Icon name="shield" />
           LAN only
@@ -687,6 +737,38 @@ function App() {
             Add files
           </button>
         </div>
+        {stats && rows.length > 0 && (
+          <div className="overall">
+            <b>
+              {stats.completed === stats.total && stats.total > 0
+                ? "Finished · "
+                : ""}
+              {stats.completed}/{stats.total} complete
+              {stats.skipped ? " · " + stats.skipped + " skipped" : ""}
+            </b>
+            <progress
+              aria-label="Overall transfer progress"
+              max={100}
+              value={stats.percent}
+            />
+            <b>{Math.floor(stats.percent * 10) / 10}%</b>
+            <span>{bytes(stats.remaining)} left</span>
+            <span>
+              Transfer ETA{" "}
+              {duration(
+                rate && stats.remaining && !blocked
+                  ? Math.ceil(stats.remaining / rate)
+                  : null,
+              )}
+            </span>
+            {stats.finished_ms > 0 && (
+              <span>
+                {bytes((1000 * stats.finished_bytes) / stats.finished_ms)}/s ·{" "}
+                {duration(Math.round(stats.finished_ms / 1000))}
+              </span>
+            )}
+          </div>
+        )}
         {view?.scanning ? (
           <div className="line scan" role="status">
             Scanning · {c?.visited} checked · {c?.found} PKGs found
@@ -786,7 +868,10 @@ function App() {
                   ? "Stopping after current"
                   : "Stop after current"}
               </button>
-              <button className="danger" onClick={() => action("cancel")}>
+              <button
+                className="danger"
+                onClick={() => action("cancel", { id: active })}
+              >
                 Cancel transfer
               </button>
             </>

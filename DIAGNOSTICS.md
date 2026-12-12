@@ -1,4 +1,4 @@
-# Diagnosing a transfer in v0.2.0
+# Diagnosing a transfer in v0.2.1
 
 ## What the original run tells us
 
@@ -55,3 +55,5 @@ The [rawblue33 V3.58 release notes](https://codeberg.org/rawblue33/Remote-PKG-In
 ## Queue stops
 
 A changed, inaccessible or malformed file fails revalidation before submission. Add the file again only after checking it. A missing submission reply, an unconfirmed stop or a request drain timeout requires checking the console. Never infer installation from the progress counter. Retry requeues a single entry for a separate Start. Skip leaves it out. Both operations are local. Credentials, settings, filenames and scan paths do not belong in diagnostic reports.
+
+In experimental automatic mode, look for two full progress samples for the same task and the final callback summary. A missing verification response stops the queue. A clean transfer with insufficient byte evidence pauses for review. A second report below 100% resumes tracking. Never use a completed counter as evidence of installation.

@@ -367,3 +367,182 @@ fn hundreds_of_packages_keep_only_lightweight_references() {
         Err(Fault::Header)
     ));
 }
+#[test]
+fn weighted_summary_and_final_rate_inputs() {
+    let (dir, paths) = samples();
+    let mut larger = header(6144).to_vec();
+    larger.resize(6144, 0);
+    fs::write(&paths[1], larger).unwrap();
+    let mut q = Queue::default();
+    q.append(discover(paths[..2].to_vec(), false, |_| false).direct)
+        .unwrap();
+    q.begin(q.revision, false).unwrap();
+    q.update(Report {
+        stage: Stage::ReportedComplete,
+        elapsed_ms: 2000,
+        ..Report::default()
+    });
+    assert_eq!(q.summary().percent, 25.);
+    q.begin(q.revision, true).unwrap();
+    q.update(Report {
+        stage: Stage::Tracking,
+        progress: Some(rpi::Progress::parse(&json!({"progress_percent":50})).unwrap()),
+        ..Report::default()
+    });
+    let stats = q.summary();
+    assert_eq!(
+        (stats.completed, stats.total, stats.finished_ms),
+        (1, 2, 2000)
+    );
+    assert_eq!(
+        (stats.remaining, stats.percent, stats.finished_bytes),
+        (3072., 62.5, 2048.)
+    );
+    drop(dir);
+}
+
+async fn automatic_mock(second: Value) -> (Receiver, Arc<Mutex<Vec<String>>>) {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let log = calls.clone();
+    let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let app = Router::new()
+        .route(
+            "/api/is_exists",
+            post(|| async { Json(json!({"status":"success","exists":false})) }),
+        )
+        .route(
+            "/api/install",
+            post(move |Json(body): Json<Value>| {
+                let log = log.clone();
+                async move {
+                    let url = body["packages"][0].as_str().unwrap().to_owned();
+                    log.lock().unwrap().push(url.clone());
+                    let chunk = client()
+                        .get(format!("{url}?q=1"))
+                        .send()
+                        .await
+                        .unwrap()
+                        .bytes()
+                        .await
+                        .unwrap();
+                    assert_eq!(chunk.len(), 2048);
+                    Json(json!({"status":"success","task_id":1}))
+                }
+            }),
+        )
+        .route(
+            "/api/get_task_progress",
+            post(move || {
+                let i = polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let response = second.clone();
+                async move { Json(if i == 0 { full() } else { response }) }
+            }),
+        )
+        .route(
+            "/api/stop_task",
+            post(|| async { Json(json!({"status":"success"})) }),
+        );
+    (
+        probe_server(app, Profile::Classic)
+            .await
+            .with_automatic(true),
+        calls,
+    )
+}
+fn full() -> Value {
+    json!({"status":"success","transferred_total":2048,"length_total":2048,"error":0})
+}
+
+#[tokio::test]
+async fn automatic_two_verified_transfers_same_receiver_once_each() {
+    let (_dir, mut q) = prepared();
+    q.edit(Edit::Remove(vec![3])).unwrap();
+    let (r, calls) = automatic_mock(full()).await;
+    let dest = r.remote;
+    let mut next = Some(r);
+    let mut confirm = false;
+    while let Some(receiver) = next.take() {
+        let file = q.begin(q.revision, confirm).unwrap();
+        let (_tx, rx) = oneshot::channel();
+        let mut last = Report::default();
+        run(receiver, file.reopen().unwrap(), rx, |r| {
+            last = r;
+            q.update(r)
+        })
+        .await;
+        assert!(last.advance);
+        if q.can_advance(last) {
+            confirm = true;
+            next = Some(
+                Receiver::build(HOST, dest, Profile::Classic, Duration::from_secs(2))
+                    .unwrap()
+                    .with_automatic(true),
+            );
+        }
+    }
+    assert_eq!(q.summary().completed, 2);
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_ne!(calls[0], calls[1]);
+}
+
+async fn verify_second(second: Value, stop: bool, cancel: bool) -> (Queue, Report) {
+    let (_dir, mut q) = prepared();
+    let (r, calls) = automatic_mock(second).await;
+    let file = q.begin(q.revision, false).unwrap();
+    let (tx, rx) = oneshot::channel();
+    let mut sender = Some(tx);
+    let mut last = Report::default();
+    run(r, file.reopen().unwrap(), rx, |r| {
+        if r.stage == Stage::Draining {
+            if stop {
+                q.stop_after();
+            }
+            if cancel {
+                sender.take().unwrap().send(()).unwrap();
+            }
+        }
+        last = r;
+        q.update(r);
+    })
+    .await;
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert!(!q.can_advance(last));
+    (q, last)
+}
+#[tokio::test]
+async fn percentage_only_requires_manual_review() {
+    let (q, r) = verify_second(
+        json!({"status":"success","progress_percent":100}),
+        false,
+        false,
+    )
+    .await;
+    assert!(q.paused && !r.advance);
+}
+#[tokio::test]
+async fn missing_completion_reply_is_uncertain() {
+    let (q, _) = verify_second(json!({}), false, false).await;
+    assert_eq!(q.rows()[0].status, Status::Uncertain);
+}
+#[tokio::test]
+async fn late_console_error_stops_automatic_queue() {
+    let (q, r) = verify_second(
+        json!({"status":"success","error":"0x80991404"}),
+        false,
+        false,
+    )
+    .await;
+    assert!(matches!(r.fault, Some(Fault::ConsoleError(_))));
+    assert_eq!(q.rows()[0].status, Status::Failed);
+}
+#[tokio::test]
+async fn cancel_during_completion_blocks_automatic_next() {
+    let (q, _) = verify_second(full(), false, true).await;
+    assert_eq!(q.rows()[0].status, Status::Cancelled);
+}
+#[tokio::test]
+async fn stop_after_current_beats_automatic_advance() {
+    let (q, r) = verify_second(full(), true, false).await;
+    assert!(r.advance && !q.paused && q.active.is_none());
+}

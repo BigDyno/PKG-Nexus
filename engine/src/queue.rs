@@ -18,6 +18,7 @@ pub struct Row {
     pub meta: Metadata,
     pub status: Status,
     pub percent: f64,
+    pub elapsed_ms: u64,
     pub fault: Option<Fault>,
 }
 struct Item {
@@ -48,6 +49,42 @@ impl Queue {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
+    pub fn summary(&self) -> Summary {
+        let mut stats = Summary::default();
+        let mut done = 0.;
+        for item in &self.items {
+            let row = &item.row;
+            if row.status == Status::Skipped {
+                stats.skipped += 1;
+                continue;
+            }
+            stats.total += 1;
+            let size = row.meta.size as f64;
+            stats.bytes += size;
+            match row.status {
+                Status::ReportedComplete => {
+                    stats.completed += 1;
+                    done += size;
+                    stats.finished_bytes += size;
+                    stats.finished_ms += row.elapsed_ms;
+                }
+                Status::Transferring => done += size * row.percent / 100.,
+                _ => {}
+            }
+        }
+        stats.remaining = (stats.bytes - done).max(0.);
+        if stats.bytes > 0. {
+            stats.percent = 100. * done / stats.bytes;
+        }
+        stats
+    }
+    pub fn can_advance(&self, r: Report) -> bool {
+        self.paused
+            && self.blocked.is_none()
+            && r.stage == Stage::ReportedComplete
+            && r.advance
+            && r.fault.is_none()
+    }
     pub fn rows(&self) -> Vec<Row> {
         self.items.iter().map(|i| i.row.clone()).collect()
     }
@@ -66,6 +103,7 @@ impl Queue {
                     meta: file.metadata().clone(),
                     status: Status::Pending,
                     percent: 0.,
+                    elapsed_ms: 0,
                     fault: None,
                 },
                 file,
@@ -114,6 +152,7 @@ impl Queue {
                     row.status = Status::Pending;
                     row.fault = None;
                     row.percent = 0.;
+                    row.elapsed_ms = 0;
                     let item = self.items.remove(idx);
                     self.items.insert(0, item);
                 } else {
@@ -164,6 +203,7 @@ impl Queue {
         let idx = self.index(id).expect("active item is pinned");
         let row = &mut self.items[idx].row;
         row.percent = r.progress.map_or(0., |p| p.percent);
+        row.elapsed_ms = r.elapsed_ms;
         row.fault = r.fault;
         row.status = match r.stage {
             Stage::ReportedComplete => Status::ReportedComplete,
@@ -193,4 +233,15 @@ impl Queue {
         self.active = None;
         self.revision += 1;
     }
+}
+#[derive(Default, Serialize)]
+pub struct Summary {
+    pub completed: usize,
+    pub total: usize,
+    pub skipped: usize,
+    pub bytes: f64,
+    pub remaining: f64,
+    pub percent: f64,
+    pub finished_bytes: f64,
+    pub finished_ms: u64,
 }

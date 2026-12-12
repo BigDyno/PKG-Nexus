@@ -1,10 +1,10 @@
-# PKG Nexus v0.2.0
+# PKG Nexus v0.2.1
 
-A Windows x64 LAN sender for legally owned, single-file PS4 packages and homebrew. A compatible Remote Package Installer (RPI) must already be running on the console. The v0.1.2 baseline completed a physical transfer with rawblue33 V3.58. The v0.2.0 queue has been tested with synthetic files and mock receivers.
+A Windows x64 LAN sender for legally owned, single-file PS4 packages and homebrew. A compatible Remote Package Installer (RPI) must already be running on the console. The v0.1.2 baseline completed a physical transfer with rawblue33 V3.58. The v0.2.1 queue has been tested with synthetic files and mock receivers.
 
 ## Run
 
-1. Extract the entire `artifacts/PKG-Nexus-v0.2.0-windows-x64.zip` into a writable user folder. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Windows 10/11 x64 with the Evergreen WebView2 Runtime is the intended environment. The ZIP is unsigned.
+1. Extract the entire `artifacts/PKG-Nexus-v0.2.1-windows-x64.zip` into a writable user folder. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Windows 10/11 x64 with the Evergreen WebView2 Runtime is the intended environment. The ZIP is unsigned.
 2. Start `pkg-nexus.exe` as a normal user. Choose the PC interface that shares a trusted private IPv4 subnet with the PS4.
 3. Select rawblue33 (default 12801) or Classic (default 12800), enter the PS4 IP, and use the actual port shown by the receiver. Click **Test connection**. This performs a read-only lookup. A successful probe establishes API compatibility for that call only.
 4. Choose **Add files** or drop files to append them. **Scan folder** and dropped folders open a results list. Set **Recursive** first if needed. Review the matches, select the packages and choose **Add selected**. Scans run only on request. The queue shows filename, size, header validation, content ID and a title ID when recognizable.
@@ -13,6 +13,12 @@ A Windows x64 LAN sender for legally owned, single-file PS4 packages and homebre
 7. **Cancel transfer** revokes sharing and requests a stop for the known current task. On a failure, cancellation or uncertain outcome, inspect Downloads first. **Skip package** excludes that entry. **Retry package** puts it first for a new Start. Remove and re-add changed files. Existing console tasks are never removed automatically.
 
 The server binds a temporary TCP port on the selected interface. A successful control connection does not prove the PS4 can fetch the file. If it cannot connect back, check client isolation and private firewall policy. Keep Windows Firewall enabled. The application creates no rules.
+
+## Queue modes
+
+Leave **Auto advance (experimental)** unchecked for manual confirmation. Enabling it is a saved opt-in for future queues. Use only with independent packages and monitor the console during initial trials. A second progress check four seconds later, matching byte totals, callback counts and a clean shutdown allow the next submission. These checks cannot guarantee that the receiver has finished using the URL or installed the package. An edit or insufficient evidence can still pause the queue. **Notify on finish** saves a preference for a local completion dialog.
+
+The summary excludes skipped rows from the transfer workload. Failed or cancelled rows count as fully outstanding until skipped or removed. Queue ETA estimates transfer time only. The final average uses package bytes divided by elapsed time from submission to reported transfer completion. The PC rate separately includes repeated HTTP reads.
 
 ## Understanding progress
 

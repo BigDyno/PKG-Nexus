@@ -20,6 +20,7 @@ pub struct Detection {
 }
 
 pub struct Receiver {
+    pub(crate) automatic: bool,
     pub(crate) local: Ipv4Addr,
     pub(crate) remote: SocketAddrV4,
     profile: Profile,
@@ -296,6 +297,7 @@ pub struct Progress {
     pub percent: f64,
     pub eta: Option<u64>,
     pub received: Option<u64>,
+    pub total: Option<u64>,
 }
 
 impl Progress {
@@ -319,11 +321,16 @@ impl Progress {
             percent,
             eta,
             received,
+            total,
         })
     }
 }
 
 impl Receiver {
+    pub fn with_automatic(mut self, enabled: bool) -> Self {
+        self.automatic = enabled;
+        self
+    }
     pub fn new(local: Ipv4Addr, ip: Ipv4Addr, port: u16, profile: Profile) -> Result<Self> {
         let adapters = interfaces()?;
         let nic = adapters
@@ -362,6 +369,7 @@ impl Receiver {
             remote,
             profile,
             http,
+            automatic: false,
             trace: Trace::default(),
         })
     }
