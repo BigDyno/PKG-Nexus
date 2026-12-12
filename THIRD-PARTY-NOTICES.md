@@ -2,6 +2,10 @@
 
 Original PKG Nexus source is under the MIT license in LICENSE. The five projects listed in the source archive's ARCHITECTURE.md were engineering references. No reference implementation code or assets are included. PS Package Pusher and Loopayeh/pkg-sender are MIT-licensed. ps4upload identifies GPL-3.0-or-later and additional component terms. No applicable reuse grant was identified for Gkiokan or rawblue33. Classic flatZ protocol information was checked against the public handler definitions. The mock and all test data were authored for this repository.
 
+## Independent receivers
+
+The [rawblue33 project](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases) and [flatz](https://github.com/flatz/ps4_remote_pkg_installer) develop their own receivers. [PKG-Zone](https://pkg-zone.com/details/FLTZ00003) is a third-party distribution listing. Neither receiver nor any receiver assets are redistributed. The application logo and screenshot artwork are original synthetic material. References to upstream projects do not imply endorsement.
+
 ## Distributed components
 
 The portable archive groups notices under licenses/. Rust-COPYRIGHT-library.html is the standard library notice supplied with the release toolchain. Supplemental MinGW-w64 runtime, winpthreads and GCC runtime license and exception texts come from the Windows GNU build toolchain. Their inclusion documents the build environment and does not imply that all tools or optional libraries ship with the application.

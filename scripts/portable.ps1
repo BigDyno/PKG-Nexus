@@ -4,8 +4,21 @@ if (!(Test-Path -LiteralPath '.\desktop\tauri.conf.json')) { throw 'Run this fro
 if ((rustc -vV) -notcontains 'host: x86_64-pc-windows-gnu') { throw 'This ZIP recipe uses the Windows x64 GNU toolchain.' }
 npm.cmd run build
 if ($LASTEXITCODE) { throw 'Frontend build failed.' }
-cargo build --release --workspace --locked
-if ($LASTEXITCODE) { throw 'Cargo build failed.' }
+# Rust panic locations can embed absolute Cargo registry paths even after stripping.
+# Remap compiler source paths for the complete release dependency graph.
+$previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
+if ($previousFlags -or $env:RUSTFLAGS) { throw 'Use a clean shell without custom Rust flags for release packaging.' }
+$cargoRoot = if ($env:CARGO_HOME) { (Resolve-Path $env:CARGO_HOME).Path } else { Join-Path $env:USERPROFILE '.cargo' }
+$env:CARGO_ENCODED_RUSTFLAGS = @(
+    "--remap-path-prefix=$($pwd.Path)=/workspace",
+    "--remap-path-prefix=$cargoRoot=/cargo"
+) -join [char]31
+try {
+    cargo build --release --workspace --locked
+    if ($LASTEXITCODE) { throw 'Cargo build failed.' }
+} finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags
+}
 
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
 $name = "PKG-Nexus-v$version-windows-x64"
@@ -13,6 +26,15 @@ $dir = Join-Path 'artifacts' $name
 $zip = "$dir.zip"
 $exe = 'target\release\pkg-nexus.exe'
 $loader = 'target\release\WebView2Loader.dll'
+$image = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode)) {
+    $strings = $encoding.GetString($image).Replace('/', '\')
+    foreach ($prefix in @($pwd.Path, $env:USERPROFILE, $cargoRoot)) {
+        if ($strings.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            throw 'Private build path found. Withhold this build and check path remapping.'
+        }
+    }
+}
 $info = (Get-Item $exe).VersionInfo
 if ($info.ProductVersion -ne $version -or $info.FileVersion -ne $version -or $info.ProductName -ne 'PKG Nexus') {
     throw 'Release resources disagree with the package manifest.'
@@ -29,7 +51,7 @@ $rustNotice = Join-Path (rustc --print sysroot) 'share/doc/rust/COPYRIGHT-librar
 Copy-Item -LiteralPath $rustNotice -Destination (Join-Path $licenses 'Rust-COPYRIGHT-library.html') -Force
 node scripts/notices.mjs (Join-Path $licenses 'DEPENDENCY-LICENSES.txt')
 if ($LASTEXITCODE) { throw 'License collection failed.' }
-node scripts/sbom.mjs "artifacts/PKG-Nexus-v$version-sbom.cdx.json"
+node scripts/sbom.mjs artifacts/SBOM.cdx.json
 if ($LASTEXITCODE) { throw 'SBOM generation failed.' }
 
 # Build from an allowlist so that older files in staging cannot enter the archive.
@@ -47,9 +69,12 @@ try {
     $archive = [IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($file in ($files + 'SHA256SUMS.txt')) {
-            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $pwd "$dir/$file"),$file)
+            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $pwd "$dir/$file"),"$name/$file")
         }
     } finally { $archive.Dispose() }
 } finally { $stream.Dispose() }
-"$((Get-FileHash $zip).Hash)  $name.zip" | Set-Content "$zip.sha256" -Encoding ASCII
+# Only assets uploaded to GitHub. The independent review archive has a separate hash.
+@("$((Get-FileHash $zip).Hash)  $name.zip",
+  "$((Get-FileHash artifacts/SBOM.cdx.json).Hash)  SBOM.cdx.json") |
+    Set-Content artifacts/SHA256SUMS.txt -Encoding ASCII
 Get-Item $zip

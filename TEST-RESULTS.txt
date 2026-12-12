@@ -1,5 +1,5 @@
-PKG Nexus v1.0.0-rc.2 | Windows x64 | 2026-12-12 18:37:42Z
-Local development snapshot based on the rc.1 source archive. Offline builds, synthetic packages and loopback receivers. Workspace paths sanitized.
+PKG Nexus v1.0.0 | Windows x64 | 2026-12-12 22:56:08Z
+Local stable release based on rc.2 checkpoint 4e31efb. Offline builds, synthetic packages and loopback receivers. Workspace paths sanitized.
 
 > rustc -vV
 rustc 1.100.1 (20ddd0171 2026-11-25)
@@ -25,7 +25,7 @@ Exit code 0
 
 > npm.cmd run lint
 
-> pkg-nexus@1.0.0-rc.2 lint
+> pkg-nexus@1.0.0 lint
 > tsc --noEmit && prettier --check ui index.html package.json tsconfig.json
 
 Checking formatting...
@@ -34,25 +34,25 @@ Exit code 0
 
 > npm.cmd test
 
-> pkg-nexus@1.0.0-rc.2 test
+> pkg-nexus@1.0.0 test
 > node --test tests/diagnostics.test.mjs tests/presentation.test.mjs
 
-✔ Display the same 32-bit code in each representation (0.818ms)
-✔ Unknown tasks and rejected stops never assert completion (0.1847ms)
-✔ A TCP connection, HTTP request and body transfer are distinct (0.1285ms)
-✔ Recovered polls stay in history without displacing current status or queue completion (0.2172ms)
-✔ Initialization is informational while unresolved retries and failures remain prominent (0.1472ms)
-✔ Thumbnails include misses, evict old entries and discard backdrops (1.095ms)
-✔ Friendly names and conservative labels (0.5703ms)
-✔ Speed samples stay bounded and gaps break the trace (2.6386ms)
-✔ Selection toggles preserve previous set and receiver edits reset checks (0.1793ms)
-✔ Active, paused and uncertain states do not imply installation (0.1115ms)
-✔ Embedded and inherited fields are independent and never change identity (0.4529ms)
-✔ Reject ambiguous, missing, malformed, other region, edition and title matches (0.3343ms)
-✔ Session survives clear completed, queue wins, eviction releases references (0.2268ms)
-✔ Category fallbacks, details sources and validated title IDs (0.1642ms)
-✔ Menu protects active entry and handles clipboard rejection (0.2954ms)
-✔ Stepped MiB/s scale contains peaks and unavailable averages stay blank (0.149ms)
+✔ Display the same 32-bit code in each representation (0.9406ms)
+✔ Unknown tasks and rejected stops never assert completion (0.2429ms)
+✔ A TCP connection, HTTP request and body transfer are distinct (0.1428ms)
+✔ Recovered polls stay in history without displacing current status or queue completion (0.2548ms)
+✔ Initialization is informational while unresolved retries and failures remain prominent (0.1763ms)
+✔ Thumbnails include misses, evict old entries and discard backdrops (1.0837ms)
+✔ Friendly names and conservative labels (0.5486ms)
+✔ Speed samples stay bounded and gaps break the trace (2.8667ms)
+✔ Selection toggles preserve previous set and receiver edits reset checks (0.3527ms)
+✔ Active, paused and uncertain states do not imply installation (0.378ms)
+✔ Embedded and inherited fields are independent and never change identity (0.7755ms)
+✔ Reject ambiguous, missing, malformed, other region, edition and title matches (0.4658ms)
+✔ Session survives clear completed, queue wins, eviction releases references (0.3879ms)
+✔ Category fallbacks, details sources and validated title IDs (0.3536ms)
+✔ Menu protects active entry and handles clipboard rejection (0.4935ms)
+✔ Stepped MiB/s scale contains peaks and unavailable averages stay blank (0.2656ms)
 ℹ tests 16
 ℹ suites 0
 ℹ pass 16
@@ -60,12 +60,12 @@ Exit code 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 134.3657
+ℹ duration_ms 149.3185
 Exit code 0
 
 > npm.cmd run build
 
-> pkg-nexus@1.0.0-rc.2 build
+> pkg-nexus@1.0.0 build
 > tsc --noEmit && vite build
 
 vite v8.4.2 building client environment for production...
@@ -73,11 +73,11 @@ transforming...
 ✓ 25 modules transformed.
 rendering chunks...
 computing gzip size...
-dist/index.html                   0.39 kB │ gzip:  0.26 kB
+dist/index.html                   0.39 kB │ gzip:  0.27 kB
 dist/assets/index-CHAZzHCs.css   11.53 kB │ gzip:  3.81 kB
-dist/assets/index-CpPZlSd8.js   258.80 kB │ gzip: 81.62 kB
+dist/assets/index-GjeG0Y1V.js   258.79 kB │ gzip: 81.61 kB
 
-✓ built in 217ms
+✓ built in 237ms
 Exit code 0
 
 > cargo fmt --all -- --check
@@ -85,51 +85,51 @@ Exit code 0
 Exit code 0
 
 > cargo clippy --locked --workspace --all-targets -- -D warnings
-   Compiling pkg-nexus v1.0.0-rc.2 (<workspace>\desktop)
-    Checking nexus-engine v1.0.0-rc.2 (<workspace>\engine)
-    Finished `dev` profile [unoptimized] target(s) in 21.25s
+   Compiling pkg-nexus v1.0.0 (<workspace>\desktop)
+    Checking nexus-engine v1.0.0 (<workspace>\engine)
+    Finished `dev` profile [unoptimized] target(s) in 5.96s
 Exit code 0
 
 > cargo test --workspace --locked -- --show-output
-   Compiling nexus-engine v1.0.0-rc.2 (<workspace>\engine)
-   Compiling pkg-nexus v1.0.0-rc.2 (<workspace>\desktop)
-    Finished `test` profile [unoptimized] target(s) in 15.24s
-     Running unittests src\lib.rs (target\debug\build\nexus-engine/e08a288103be1fd9\out\nexus_engine-e08a288103be1fd9.exe)
+   Compiling pkg-nexus v1.0.0 (<workspace>\desktop)
+   Compiling nexus-engine v1.0.0 (<workspace>\engine)
+    Finished `test` profile [unoptimized] target(s) in 13.67s
+     Running unittests src\lib.rs (target\debug\build\nexus-engine/ba1965a5b264ce81\out\nexus_engine-ba1965a5b264ce81.exe)
 
 running 63 tests
 test tests::diagnostics::no_error_variants_and_large_progress_counters ... ok
 test tests::diagnostics::malformed_fields_never_masquerade_as_task_errors_or_completion ... ok
 test preview::tests::sfo_reads_bounded_utf8_and_rejects_malformed_offsets ... ok
+test preview::tests::oversized_dimensions_and_truncation ... ok
 test tests::diagnostics::task_error_preserves_all_32_bits ... ok
 test tests::diagnostics::failed_lookup_is_not_a_task_error ... ok
-test preview::tests::oversized_dimensions_and_truncation ... ok
 test tests::legacy_and_modern_reports ... ok
 test tests::diagnostics::tcp_only_and_wrong_peer_do_not_count_as_package_requests ... ok
-test tests::diagnostics::rejected_install_records_code_without_echoing_receiver_text ... ok
 test tests::ambiguous_install_fails_closed ... ok
 test tests::diagnostics::ambiguous_non_json_install_is_never_replayed ... ok
+test tests::diagnostics::rejected_install_records_code_without_echoing_receiver_text ... ok
 test tests::diagnostics::rejected_stop_retains_code_without_claiming_remote_cancellation ... ok
+test preview::tests::icon_and_active_only_background ... ok
 test tests::exact_package_path_allows_console_query_for_head_get_and_range ... ok
 test tests::only_hosts_on_selected_private_network ... ok
+test tests::bad_files ... ok
 test tests::diagnostics::callback_records_ranges_status_bytes_and_redacts_sensitive_input ... ok
-test preview::tests::icon_and_active_only_background ... ok
-test tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404 ... ok
 test tests::queue::active_item_protected_and_stop_after_current_releases_queue ... ok
 test preview::tests::invalid_art_never_invalidates_package ... ok
+test tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404 ... ok
 test tests::peer_token_traversal_restart ... ok
-test tests::bad_files ... ok
 test tests::queue::cancellation_does_not_start_next_item ... ok
+test tests::queue::cancel_during_initialization_stops_known_task ... ok
 test tests::queue::cancel_during_completion_blocks_automatic_next ... ok
 test tests::queue::lexical_path_safety_and_normalization ... ok
-test tests::queue::cancel_during_initialization_stops_known_task ... ok
 test tests::queue::inaccessible_directory_does_not_hide_accessible_siblings ... ok
-test tests::queue::initialization_never_masks_task_faults_or_malformed_statistics ... ok
 test tests::queue::lost_submission_blocks_start_until_operator_decides ... ok
+test tests::queue::initialization_never_masks_task_faults_or_malformed_statistics ... ok
 test tests::queue::multifile_append_dedup_order_and_removal ... ok
-test tests::queue::hundreds_of_packages_keep_only_lightweight_references ... ok
 test tests::queue::link_loop_and_explicit_link_roots_are_not_followed ... ok
-test tests::queue::rejection_stops_queue_and_retry_needs_explicit_start ... ok
 test tests::queue::recursive_scan_handles_missing_folders_mixed_case_and_malformed_files ... ok
+test tests::queue::hundreds_of_packages_keep_only_lightweight_references ... ok
+test tests::queue::rejection_stops_queue_and_retry_needs_explicit_start ... ok
 test tests::pending_submission_streams_but_does_not_imply_completion ... ok
 test tests::queue::scan_cancellation_and_input_bound ... ok
 test tests::queue::sparse_large_reference_reopens_without_whole_file_read ... ok
@@ -147,10 +147,10 @@ test tests::sparse_large_file_and_ranges ... ok
 test tests::unknown_version_is_not_inferred_from_port ... ok
 test tests::queue::repeated_initialization_escalates_to_protocol_retry ... ok
 test tests::diagnostics::malformed_poll_retries_only_progress ... ok
-test tests::queue::drain_allows_late_query_then_revokes_listener ... ok
 test tests::mock_install_recovers_without_resubmitting ... ok
-test tests::queue::missing_completion_reply_is_uncertain ... ok
+test tests::queue::drain_allows_late_query_then_revokes_listener ... ok
 test tests::queue::late_console_error_stops_automatic_queue ... ok
+test tests::queue::missing_completion_reply_is_uncertain ... ok
 test tests::queue::percentage_only_requires_manual_review ... ok
 test tests::queue::stalled_inflight_request_cannot_keep_listener_alive ... ok
 test tests::queue::stop_after_current_beats_automatic_advance ... ok
@@ -232,9 +232,9 @@ successes:
     tests::sparse_large_file_and_ranges
     tests::unknown_version_is_not_inferred_from_port
 
-test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.10s
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.13s
 
-     Running unittests src\main.rs (target\debug\build\pkg-nexus/c7b23d3858250428\out\pkg_nexus-c7b23d3858250428.exe)
+     Running unittests src\main.rs (target\debug\build\pkg-nexus/791acb4ac160b12c\out\pkg_nexus-791acb4ac160b12c.exe)
 
 running 8 tests
 test tests::windows_taskbar_smoke ... ignored, opens a native Windows taskbar test window
@@ -272,70 +272,70 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Exit code 0
 
 > cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture
-   Compiling nexus-engine v1.0.0-rc.2 (<workspace>\engine)
-   Compiling pkg-nexus v1.0.0-rc.2 (<workspace>\desktop)
-    Finished `test` profile [unoptimized] target(s) in 12.72s
-     Running unittests src\main.rs (target\debug\build\pkg-nexus/22e88e9bfafd80f9\out\pkg_nexus-22e88e9bfafd80f9.exe)
+   Compiling nexus-engine v1.0.0 (<workspace>\engine)
+   Compiling pkg-nexus v1.0.0 (<workspace>\desktop)
+    Finished `test` profile [unoptimized] target(s) in 12.22s
+     Running unittests src\main.rs (target\debug\build\pkg-nexus/7abc68b4bd344053\out\pkg_nexus-7abc68b4bd344053.exe)
 
 running 1 test
 Native updates: 4 (10%, 50%, 100%, clear)
 test tests::windows_taskbar_smoke ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 4.46s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 4.45s
 
 Exit code 0
 
 > cargo build --workspace --locked
-   Compiling pkg-nexus v1.0.0-rc.2 (<workspace>\desktop)
-    Finished `dev` profile [unoptimized] target(s) in 11.75s
+   Compiling pkg-nexus v1.0.0 (<workspace>\desktop)
+    Finished `dev` profile [unoptimized] target(s) in 10.68s
 Exit code 0
 
 > cargo test --workspace --release --locked -- --show-output
-   Compiling nexus-engine v1.0.0-rc.2 (<workspace>\engine)
-   Compiling pkg-nexus v1.0.0-rc.2 (<workspace>\desktop)
-    Finished `release` profile [optimized] target(s) in 41.85s
-     Running unittests src\lib.rs (target\release\build\nexus-engine/61757bd6c7ce10d4\out\nexus_engine-61757bd6c7ce10d4.exe)
+   Compiling nexus-engine v1.0.0 (<workspace>\engine)
+   Compiling pkg-nexus v1.0.0 (<workspace>\desktop)
+    Finished `release` profile [optimized] target(s) in 33.34s
+     Running unittests src\lib.rs (target\release\build\nexus-engine/14c0a3dc8e5dc629\out\nexus_engine-14c0a3dc8e5dc629.exe)
 
 running 63 tests
 test tests::diagnostics::no_error_variants_and_large_progress_counters ... ok
 test tests::diagnostics::malformed_fields_never_masquerade_as_task_errors_or_completion ... ok
 test tests::diagnostics::failed_lookup_is_not_a_task_error ... ok
 test tests::diagnostics::task_error_preserves_all_32_bits ... ok
-test preview::tests::sfo_reads_bounded_utf8_and_rejects_malformed_offsets ... ok
 test preview::tests::oversized_dimensions_and_truncation ... ok
+test preview::tests::sfo_reads_bounded_utf8_and_rejects_malformed_offsets ... ok
 test tests::legacy_and_modern_reports ... ok
 test tests::diagnostics::rejected_stop_retains_code_without_claiming_remote_cancellation ... ok
-test tests::ambiguous_install_fails_closed ... ok
 test tests::diagnostics::ambiguous_non_json_install_is_never_replayed ... ok
 test tests::diagnostics::rejected_install_records_code_without_echoing_receiver_text ... ok
+test tests::ambiguous_install_fails_closed ... ok
 test tests::diagnostics::tcp_only_and_wrong_peer_do_not_count_as_package_requests ... ok
 test tests::exact_package_path_allows_console_query_for_head_get_and_range ... ok
 test tests::diagnostics::callback_records_ranges_status_bytes_and_redacts_sensitive_input ... ok
 test tests::only_hosts_on_selected_private_network ... ok
-test tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404 ... ok
-test tests::queue::active_item_protected_and_stop_after_current_releases_queue ... ok
 test preview::tests::icon_and_active_only_background ... ok
-test tests::peer_token_traversal_restart ... ok
 test tests::bad_files ... ok
-test tests::queue::cancel_during_completion_blocks_automatic_next ... ok
+test tests::peer_token_traversal_restart ... ok
+test tests::queue::active_item_protected_and_stop_after_current_releases_queue ... ok
+test tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404 ... ok
 test tests::queue::cancellation_does_not_start_next_item ... ok
+test tests::queue::cancel_during_completion_blocks_automatic_next ... ok
 test tests::queue::cancel_during_initialization_stops_known_task ... ok
-test tests::queue::lexical_path_safety_and_normalization ... ok
 test preview::tests::invalid_art_never_invalidates_package ... ok
+test tests::queue::lexical_path_safety_and_normalization ... ok
 test tests::queue::inaccessible_directory_does_not_hide_accessible_siblings ... ok
 test tests::queue::initialization_never_masks_task_faults_or_malformed_statistics ... ok
-test tests::queue::multifile_append_dedup_order_and_removal ... ok
 test tests::queue::lost_submission_blocks_start_until_operator_decides ... ok
-test tests::queue::hundreds_of_packages_keep_only_lightweight_references ... ok
+test tests::queue::multifile_append_dedup_order_and_removal ... ok
 test tests::queue::link_loop_and_explicit_link_roots_are_not_followed ... ok
+test tests::queue::hundreds_of_packages_keep_only_lightweight_references ... ok
 test tests::queue::recursive_scan_handles_missing_folders_mixed_case_and_malformed_files ... ok
 test tests::queue::rejection_stops_queue_and_retry_needs_explicit_start ... ok
 test tests::pending_submission_streams_but_does_not_imply_completion ... ok
 test tests::queue::scan_cancellation_and_input_bound ... ok
 test tests::queue::sparse_large_reference_reopens_without_whole_file_read ... ok
 test tests::queue::stale_references_reject_changed_deleted_and_replaced_files ... ok
-test tests::diagnostics::console_error_after_first_poll_without_callback ... ok
 test tests::diagnostics::mock_download_with_appended_query_completes_after_one_submission ... ok
+test tests::diagnostics::console_error_after_first_poll_without_callback ... ok
 test tests::cancellation_revokes_url_and_stops_task ... ok
 test tests::queue::weighted_summary_and_final_rate_inputs ... ok
 test tests::reconnect_and_parallel_reads ... ok
@@ -356,8 +356,8 @@ test tests::queue::stalled_inflight_request_cannot_keep_listener_alive ... ok
 test tests::queue::stop_after_current_beats_automatic_advance ... ok
 test tests::queue::rawblue_zero_percent_remains_progress_and_verifies_normally ... ok
 test tests::queue::sequential_transfers_require_confirmation_and_submit_exactly_once ... ok
-test tests::queue::classic_immediate_completion_still_requires_a_second_exact_report ... ok
 test tests::queue::startup_shape_during_verification_is_uncertain ... ok
+test tests::queue::classic_immediate_completion_still_requires_a_second_exact_report ... ok
 test tests::queue::classic_initialization_recovers_and_allows_verified_advance ... ok
 test tests::queue::automatic_two_verified_transfers_same_receiver_once_each ... ok
 
@@ -432,14 +432,14 @@ successes:
     tests::sparse_large_file_and_ranges
     tests::unknown_version_is_not_inferred_from_port
 
-test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.10s
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.11s
 
-     Running unittests src\main.rs (target\release\build\pkg-nexus/e3658b56b5b848e2\out\pkg_nexus-e3658b56b5b848e2.exe)
+     Running unittests src\main.rs (target\release\build\pkg-nexus/2e48b3cb0ee75eae\out\pkg_nexus-2e48b3cb0ee75eae.exe)
 
 running 8 tests
 test tests::windows_taskbar_smoke ... ignored, opens a native Windows taskbar test window
-test tests::idle_polls_clear_once_without_numbers ... ok
 test tests::taskbar_deduplicates_displayed_percentage_even_after_dropped_update ... ok
+test tests::idle_polls_clear_once_without_numbers ... ok
 test tests::preflight_verification_survives_completion ... ok
 test tests::protocol_log_is_opt_in_and_queue_overflow_is_reported ... ok
 test explorer_requires_authorized_existing_source ... ok
@@ -472,27 +472,249 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Exit code 0
 
 > cargo build --workspace --release --locked
-   Compiling nexus-engine v1.0.0-rc.2 (<workspace>\engine)
-   Compiling pkg-nexus v1.0.0-rc.2 (<workspace>\desktop)
-    Finished `release` profile [optimized] target(s) in 31.59s
+   Compiling nexus-engine v1.0.0 (<workspace>\engine)
+   Compiling pkg-nexus v1.0.0 (<workspace>\desktop)
+    Finished `release` profile [optimized] target(s) in 30.89s
 Exit code 0
 
-RC.2 supplementary checks
-Portable packaging from the tested release build, offline notice collection and SBOM generation passed.
-FileVersion and ProductVersion both 1.0.0-rc.2.
-483 unique component references plus application. Regenerated inventory identical.
-Executable and WebView2 loader hashes matched the inventory.
+> cargo test --workspace --release --locked -- --show-output
+   Compiling form_urlencoded v1.2.3
+   Compiling tracing v0.1.44
+   Compiling ryu v1.0.23
+   Compiling serde_path_to_error v0.1.20
+   Compiling url v2.5.9
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.22
+   Compiling axum-core v0.5.6
+   Compiling softbuffer v0.4.8
+   Compiling serde_urlencoded v0.7.1
+   Compiling urlpattern v0.6.0
+   Compiling tao v0.38.0
+   Compiling tower-http v0.6.11
+   Compiling tauri-utils v2.11.0
+   Compiling reqwest v0.13.5
+   Compiling axum v0.8.9
+   Compiling nexus-engine v1.0.0 (<workspace>\engine)
+   Compiling tauri-runtime v2.13.0
+   Compiling tauri-runtime-wry v2.13.0
+   Compiling tauri v2.13.0
+   Compiling pkg-nexus v1.0.0 (<workspace>\desktop)
+    Finished `release` profile [optimized] target(s) in 1m 04s
+     Running unittests src\lib.rs (target\release\build\nexus-engine/256db9af61ac7e4d\out\nexus_engine-256db9af61ac7e4d.exe)
 
-Windows package smoke test in a fresh temporary directory outside the workspace
-Elevated token: False
-Clean runtime contents: pkg-nexus.exe, WebView2Loader.dll
-Loaded workspace modules: 0
-Established app TCP connections at idle: 0
-default client 1040x750 scale 1
-Four synthetic rows.
-Established app TCP connections after import: 0
-TCP samples cover the app process at those instants only.
+running 63 tests
+test tests::diagnostics::no_error_variants_and_large_progress_counters ... ok
+test tests::diagnostics::malformed_fields_never_masquerade_as_task_errors_or_completion ... ok
+test tests::diagnostics::failed_lookup_is_not_a_task_error ... ok
+test tests::diagnostics::task_error_preserves_all_32_bits ... ok
+test preview::tests::sfo_reads_bounded_utf8_and_rejects_malformed_offsets ... ok
+test preview::tests::oversized_dimensions_and_truncation ... ok
+test tests::legacy_and_modern_reports ... ok
+test tests::diagnostics::rejected_stop_retains_code_without_claiming_remote_cancellation ... ok
+test tests::diagnostics::tcp_only_and_wrong_peer_do_not_count_as_package_requests ... ok
+test tests::diagnostics::ambiguous_non_json_install_is_never_replayed ... ok
+test tests::ambiguous_install_fails_closed ... ok
+test tests::diagnostics::rejected_install_records_code_without_echoing_receiver_text ... ok
+test tests::exact_package_path_allows_console_query_for_head_get_and_range ... ok
+test tests::diagnostics::callback_records_ranges_status_bytes_and_redacts_sensitive_input ... ok
+test tests::only_hosts_on_selected_private_network ... ok
+test tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404 ... ok
+test preview::tests::icon_and_active_only_background ... ok
+test tests::peer_token_traversal_restart ... ok
+test tests::queue::active_item_protected_and_stop_after_current_releases_queue ... ok
+test tests::queue::cancel_during_completion_blocks_automatic_next ... ok
+test tests::queue::cancel_during_initialization_stops_known_task ... ok
+test tests::queue::cancellation_does_not_start_next_item ... ok
+test tests::bad_files ... ok
+test tests::queue::lexical_path_safety_and_normalization ... ok
+test tests::queue::inaccessible_directory_does_not_hide_accessible_siblings ... ok
+test tests::queue::initialization_never_masks_task_faults_or_malformed_statistics ... ok
+test preview::tests::invalid_art_never_invalidates_package ... ok
+test tests::queue::lost_submission_blocks_start_until_operator_decides ... ok
+test tests::queue::multifile_append_dedup_order_and_removal ... ok
+test tests::queue::link_loop_and_explicit_link_roots_are_not_followed ... ok
+test tests::queue::recursive_scan_handles_missing_folders_mixed_case_and_malformed_files ... ok
+test tests::queue::rejection_stops_queue_and_retry_needs_explicit_start ... ok
+test tests::queue::hundreds_of_packages_keep_only_lightweight_references ... ok
+test tests::pending_submission_streams_but_does_not_imply_completion ... ok
+test tests::queue::scan_cancellation_and_input_bound ... ok
+test tests::queue::sparse_large_reference_reopens_without_whole_file_read ... ok
+test tests::queue::stale_references_reject_changed_deleted_and_replaced_files ... ok
+test tests::diagnostics::mock_download_with_appended_query_completes_after_one_submission ... ok
+test tests::diagnostics::console_error_after_first_poll_without_callback ... ok
+test tests::cancellation_revokes_url_and_stops_task ... ok
+test tests::queue::weighted_summary_and_final_rate_inputs ... ok
+test tests::reconnect_and_parallel_reads ... ok
+test tests::refuses_redirects_and_unbounded_or_unrelated_replies ... ok
+test tests::reject_special_windows_paths_before_opening ... ok
+test tests::repeated_ranges_and_conditional_requests ... ok
+test tests::silent_receiver_times_out ... ok
+test tests::sparse_large_file_and_ranges ... ok
+test tests::unknown_version_is_not_inferred_from_port ... ok
+test tests::queue::repeated_initialization_escalates_to_protocol_retry ... ok
+test tests::diagnostics::malformed_poll_retries_only_progress ... ok
+test tests::mock_install_recovers_without_resubmitting ... ok
+test tests::queue::drain_allows_late_query_then_revokes_listener ... ok
+test tests::queue::late_console_error_stops_automatic_queue ... ok
+test tests::queue::missing_completion_reply_is_uncertain ... ok
+test tests::queue::percentage_only_requires_manual_review ... ok
+test tests::queue::stalled_inflight_request_cannot_keep_listener_alive ... ok
+test tests::queue::stop_after_current_beats_automatic_advance ... ok
+test tests::queue::rawblue_zero_percent_remains_progress_and_verifies_normally ... ok
+test tests::queue::sequential_transfers_require_confirmation_and_submit_exactly_once ... ok
+test tests::queue::startup_shape_during_verification_is_uncertain ... ok
+test tests::queue::classic_immediate_completion_still_requires_a_second_exact_report ... ok
+test tests::queue::classic_initialization_recovers_and_allows_verified_advance ... ok
+test tests::queue::automatic_two_verified_transfers_same_receiver_once_each ... ok
 
-87 distinct passes including the Windows taskbar test.
-File symlink privilege unavailable. Junction checks ran.
-No console installation or physical rc.2 validation was performed.
+successes:
+
+---- tests::queue::link_loop_and_explicit_link_roots_are_not_followed stdout ----
+Windows symlink privilege unavailable. Junction test still runs.
+
+
+successes:
+    preview::tests::icon_and_active_only_background
+    preview::tests::invalid_art_never_invalidates_package
+    preview::tests::oversized_dimensions_and_truncation
+    preview::tests::sfo_reads_bounded_utf8_and_rejects_malformed_offsets
+    tests::ambiguous_install_fails_closed
+    tests::bad_files
+    tests::cancellation_revokes_url_and_stops_task
+    tests::diagnostics::ambiguous_non_json_install_is_never_replayed
+    tests::diagnostics::callback_records_ranges_status_bytes_and_redacts_sensitive_input
+    tests::diagnostics::console_error_after_first_poll_without_callback
+    tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404
+    tests::diagnostics::failed_lookup_is_not_a_task_error
+    tests::diagnostics::malformed_fields_never_masquerade_as_task_errors_or_completion
+    tests::diagnostics::malformed_poll_retries_only_progress
+    tests::diagnostics::mock_download_with_appended_query_completes_after_one_submission
+    tests::diagnostics::no_error_variants_and_large_progress_counters
+    tests::diagnostics::rejected_install_records_code_without_echoing_receiver_text
+    tests::diagnostics::rejected_stop_retains_code_without_claiming_remote_cancellation
+    tests::diagnostics::task_error_preserves_all_32_bits
+    tests::diagnostics::tcp_only_and_wrong_peer_do_not_count_as_package_requests
+    tests::exact_package_path_allows_console_query_for_head_get_and_range
+    tests::legacy_and_modern_reports
+    tests::mock_install_recovers_without_resubmitting
+    tests::only_hosts_on_selected_private_network
+    tests::peer_token_traversal_restart
+    tests::pending_submission_streams_but_does_not_imply_completion
+    tests::queue::active_item_protected_and_stop_after_current_releases_queue
+    tests::queue::automatic_two_verified_transfers_same_receiver_once_each
+    tests::queue::cancel_during_completion_blocks_automatic_next
+    tests::queue::cancel_during_initialization_stops_known_task
+    tests::queue::cancellation_does_not_start_next_item
+    tests::queue::classic_immediate_completion_still_requires_a_second_exact_report
+    tests::queue::classic_initialization_recovers_and_allows_verified_advance
+    tests::queue::drain_allows_late_query_then_revokes_listener
+    tests::queue::hundreds_of_packages_keep_only_lightweight_references
+    tests::queue::inaccessible_directory_does_not_hide_accessible_siblings
+    tests::queue::initialization_never_masks_task_faults_or_malformed_statistics
+    tests::queue::late_console_error_stops_automatic_queue
+    tests::queue::lexical_path_safety_and_normalization
+    tests::queue::link_loop_and_explicit_link_roots_are_not_followed
+    tests::queue::lost_submission_blocks_start_until_operator_decides
+    tests::queue::missing_completion_reply_is_uncertain
+    tests::queue::multifile_append_dedup_order_and_removal
+    tests::queue::percentage_only_requires_manual_review
+    tests::queue::rawblue_zero_percent_remains_progress_and_verifies_normally
+    tests::queue::recursive_scan_handles_missing_folders_mixed_case_and_malformed_files
+    tests::queue::rejection_stops_queue_and_retry_needs_explicit_start
+    tests::queue::repeated_initialization_escalates_to_protocol_retry
+    tests::queue::scan_cancellation_and_input_bound
+    tests::queue::sequential_transfers_require_confirmation_and_submit_exactly_once
+    tests::queue::sparse_large_reference_reopens_without_whole_file_read
+    tests::queue::stale_references_reject_changed_deleted_and_replaced_files
+    tests::queue::stalled_inflight_request_cannot_keep_listener_alive
+    tests::queue::startup_shape_during_verification_is_uncertain
+    tests::queue::stop_after_current_beats_automatic_advance
+    tests::queue::weighted_summary_and_final_rate_inputs
+    tests::reconnect_and_parallel_reads
+    tests::refuses_redirects_and_unbounded_or_unrelated_replies
+    tests::reject_special_windows_paths_before_opening
+    tests::repeated_ranges_and_conditional_requests
+    tests::silent_receiver_times_out
+    tests::sparse_large_file_and_ranges
+    tests::unknown_version_is_not_inferred_from_port
+
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.11s
+
+     Running unittests src\main.rs (target\release\build\pkg-nexus/e3d54d632510aa1c\out\pkg_nexus-e3d54d632510aa1c.exe)
+
+running 8 tests
+test tests::windows_taskbar_smoke ... ignored, opens a native Windows taskbar test window
+test tests::taskbar_deduplicates_displayed_percentage_even_after_dropped_update ... ok
+test tests::idle_polls_clear_once_without_numbers ... ok
+test tests::protocol_log_is_opt_in_and_queue_overflow_is_reported ... ok
+test tests::preflight_verification_survives_completion ... ok
+test explorer_requires_authorized_existing_source ... ok
+test settings::tests::loads_frozen_v041_settings_with_window_and_queue_preferences ... ok
+test settings::tests::settings_round_trip_and_validate_without_opening_last_folder ... ok
+
+successes:
+
+successes:
+    explorer_requires_authorized_existing_source
+    settings::tests::loads_frozen_v041_settings_with_window_and_queue_preferences
+    settings::tests::settings_round_trip_and_validate_without_opening_last_folder
+    tests::idle_polls_clear_once_without_numbers
+    tests::preflight_verification_survives_completion
+    tests::protocol_log_is_opt_in_and_queue_overflow_is_reported
+    tests::taskbar_deduplicates_displayed_percentage_even_after_dropped_update
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+   Doc-tests nexus_engine
+
+running 0 tests
+
+successes:
+
+successes:
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Exit code 0
+
+Additional release checks | 2026-12-12 | condensed operator record
+The last optimized suite used the remap flags from scripts/portable.ps1.
+The separately invoked native taskbar test accounts for the ignored desktop case.
+87 distinct passing tests including that test. Repeated profiles counted once.
+Windows file symlink privilege unavailable. Junction coverage executed.
+The same tests passed at rc.2 before version substitution.
+
+> npm.cmd audit --fetch-retries=1
+0 vulnerabilities, exit 0
+> cargo deny --locked --target x86_64-pc-windows-gnu check advisories
+> cargo deny --locked check advisories
+cargo-deny 0.22.3, default configuration warning, advisories OK, both exit 0.
+Audits covered rc.2 lockfiles. Only local package versions changed for stable.
+
+> . .\scripts\local-tools.ps1
+> $env:CARGO_NET_OFFLINE='true'
+> .\scripts\portable.ps1
+Exit 0. Initial path-bearing executable withheld. Final remapped build passed
+workspace, user path and credential pattern scans. No runtime dependency change.
+> Get-AuthenticodeSignature target/release/pkg-nexus.exe,target/release/WebView2Loader.dll
+NotSigned / Valid
+> .tools/mingw64/bin/objdump.exe -p target/release/pkg-nexus.exe
+PE x86-64 Windows GUI, dynamic WebView2Loader.dll. VersionInfo product and file 1.0.0.
+> node scripts/sbom.mjs .tools/repeat100.json
+Identical SHA-256 to artifacts/SBOM.cdx.json and root copy.
+> node .tools/schema100/validate.cjs artifacts/SBOM.cdx.json
+Local validation helper, Ajv 8 and CycloneDX 1.5 schema with referenced schemas.
+Structure, 483 unique references, lock counts, version and both binary hashes passed.
+Ajv skipped unsupported iri-reference and idn-email format annotations.
+> powershell.exe -NoProfile -File .tools/portable100.ps1
+Local UI automation helper. Non-elevated Windows, fresh directory outside checkout.
+Only pkg-nexus.exe and WebView2Loader.dll. Developer tools off PATH.
+No workspace modules. Four synthetic rows loaded. Zero established app TCP
+connections sampled at idle and after import. No PS4 contact or installation.
+Temporary helpers and toolchains are excluded from source distribution.
+ZIP inspected by System.IO.Compression.ZipFile extraction and Get-FileHash.
+17 files, all 16 internal and two external references verified. Executable and
+loader matched target/release. All three retained rc.2 sidecar hashes matched.
+Portable SHA-256 39422AC42230831F36FF43D61F2A93F040DAD3ABBA5678FFAE0F5B60DEC8BEEC
+Git history and candidate file scan reviewed. No broken local Markdown file links.
+Hosted workflow parsed locally only. Hardware evidence is in PHYSICAL-VALIDATION.md.

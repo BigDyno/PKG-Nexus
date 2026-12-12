@@ -1,57 +1,41 @@
-# PKG Nexus v1.0.0-rc.2 · Physical acceptance candidate
+# PKG Nexus v1.0.0 · 12 December 2026
 
-12 December 2026 · Windows x64 GNU · Based on the rc.1 source archive
+**READY FOR PUBLICATION, pending explicit approval.** The owner authorized local promotion conditional on refreshed checks. Those checks passed. No mandatory blocker remains for the documented scope. No remote repository, release, website change or installation was authorized by this decision.
 
-## Compatibility and remaining risk
+## Evidence
 
-The operator physically tested flatz Remote Package Installer v1.02 on a PS4 Pro using Classic on port 12800 with PKG Nexus v1.0.0-rc.1. Two base-game and update queues transferred successfully with automatic advancement. In the latest run the base package was 3.46 GiB and averaged 83.41 MiB/s. The queue averaged 79.23 MiB/s with 2/2 transferred, 241 HTTP requests, zero HTTP 404s and no final transfer faults. These are reported transfer observations, not installation confirmation or an rc.2 hardware run.
+- The [operator's PS4 Pro retest](PHYSICAL-VALIDATION.md) covered rawblue33 V3.58 (recommended) and flatz v1.02 Classic. Four transfers across two queues produced 480 requests, zero 404s and no new protocol faults. Automatic advancement succeeded on both receivers. Stable carries forward this rc.2 evidence. No fresh hardware test of the stable executable was performed.
+- [Local tests](TEST-RESULTS.txt) passed on rc.2 and stable. Each suite covered 63 engine, seven desktop, one separately invoked native taskbar and 16 frontend tests. Optimized tests also passed with the final path remapping. Formatting, lint, strict Clippy, TypeScript, embedded UI and Windows builds passed. Existing settings coverage includes legacy inputs. Hosted CI awaits an approved push.
+- The initialization exception remains limited to the initial successful response with zero counters and unknown time values. It consumes bounded polling attempts. Invalid replies, receiver errors and cancellation retain their handling. Tests cover recovery, immediate completion candidates, persistent invalidity, both profiles, Activity recovery and advancement. Zero counts cannot complete a transfer. Matching valid completion reports remain necessary. HTTP byte counts never authorize advancement.
+- The final extracted executable and loader ran outside the workspace as a standard user with developer tools off PATH and no engineering files. Four synthetic items loaded. This exercised the installed WebView2 Runtime on the build host. A pristine second OS installation remains unverified.
 
-rawblue33 V3.58 remains the recommended receiver. V3.53 remains provisional. The Classic startup signature is based on an observed reply, not a documented flag. The exception only applies on the first Classic poll after a task ID is accepted. Repeated placeholders intentionally return to protocol retry. Waiting still consumes the first retry interval and never resets the inactivity timer. Nonzero task errors take precedence. Only measured progress can enter completion verification. See [diagnostic rules](DIAGNOSTICS.md).
+## Security and distribution
 
-No physical receiver was used during rc.2 development. Repeat the [acceptance checklist](PHYSICAL-VALIDATION.md) on Classic v1.02 and V3.58 before changing release status. Keep manual confirmation as default. Automatic advancement remains experimental. No task report proves successful installation.
+Review of the accepted source found no change to explicit interface binding, private subnet and peer restrictions, temporary random URLs, read-only authorized handles, range validation, resource and retry bounds, metadata and artwork limits, Tauri restrictions or diagnostic redaction. No telemetry, external artwork lookup or cloud account. Ambiguous submissions are never automatically repeated.
 
-## Modified files relative to rc.1
+A preliminary binary contained private build paths. Its artifacts were isolated locally. Rust now remaps compiler paths and the packaging script checks for recurrence. The replacement passed the privacy scan. Keep older local builds and logs private. Tracked files and reachable history were reviewed for credentials, personal data, private paths, logs, archives, packages, binaries and artwork. Address examples and test fixtures are synthetic. Preserve upstream contact details in license notices. No confirmed leaked credential or release-blocking vulnerability was found. Pattern scans have limited coverage.
 
-| Files | Reason |
-| --- | --- |
-| engine/src/rpi.rs, engine/src/transfer.rs | Identify Classic initialization, preserve diagnostic fields and reject completion when the reported total is zero. Keep the same submission, backoff, cancellation, timeout and verification rules. |
-| ui/diagnostics.ts, ui/main.tsx | Select current Activity status, protect unresolved failures, show initialization and final transferred count, and update the visible version. |
-| engine/src/tests/queue.rs, engine/src/tests/diagnostics.rs, tests/diagnostics.test.mjs | Extend the scripted loopback receiver, exercise both profiles, adapt the lookup test and add Activity regressions. |
-| Cargo.toml, Cargo.lock, package.json, package-lock.json, desktop/tauri.conf.json, SBOM.cdx.json | Update versions and build inventory. Dependency versions are unchanged. |
-| ARCHITECTURE.md, DIAGNOSTICS.md, README.md, README.txt, SECURITY.md, THREAT-MODEL.md, ROADMAP.md | Update protocol guidance and compatibility evidence. |
-| CHANGELOG.md, DEVELOPMENT-SUMMARY.md, PHYSICAL-VALIDATION.md, RELEASE-NOTES.md, RELEASE-READINESS.md, TESTING.md, TEST-RESULTS.txt | Record the scope, results and remaining physical checks. |
+npm audit and cargo-deny advisory checks passed on the same locked dependency versions. No known applicable advisory required a change. [License review](THIRD-PARTY-NOTICES.md) supports retaining MIT for project code. The distribution preserves component terms including WebView2 SDK notices, Rust standard library attribution and Windows GNU runtime terms. No unresolved licensing blocker identified. The CycloneDX 1.5 inventory covers 483 components plus the application, including build dependencies. Schema structure, lock counts, unique references, version, runtime hashes and repeat generation were checked.
 
-No changes to package serving, buffers, authorization, queue policy, scan logic, preview handling, settings, native integration or security boundaries.
+HTTP is cleartext. IP restrictions provide no cryptographic identity. Use a trusted LAN. The receiver is independent software. Automatic advancement remains experimental. Verify installation and launch on the console. Remote storage can delay cancellation. Windows may warn about the unsigned application. The loader signature verified. Checksums alone cannot establish publisher identity.
 
-## Automated evidence
+## Changes from 4e31efb
 
-[Command transcript](TEST-RESULTS.txt) · [Test guide](TESTING.md)
+- Only version substitutions in Cargo.toml, Cargo.lock, package.json, package-lock.json, desktop/tauri.conf.json and ui/main.tsx. No transfer, settings, UI behavior or dependency change.
+- scripts/portable.ps1, SBOM.cdx.json, .gitignore, synthetic queue screenshot, repository guidance, release documents, validation results, issue templates and a read-only CI workflow. Use `git diff --name-status v1.0.0-rc.2 v1.0.0` for the exact inventory.
 
-- 16 Node tests, 63 engine tests and seven regular desktop tests passed. Rust tests ran in debug and release. The separate Windows taskbar test accepted 10%, 50%, 100% and clear. Total 87 distinct passes.
-- TypeScript, Prettier, Vite, rustfmt and strict Clippy passed. Windows junction checks ran. File symlink creation lacked privilege.
-- Loopback tests verify one submission, a transition to 25% and then completion, direct completion with a second exact report, escalation on a repeated placeholder, cancellation with one stop request, malformed responses and console errors. A placeholder on the second confirmation leaves the outcome uncertain. The persistence test cancels after observing protocol retry. It does not simulate the full 15-minute inactivity deadline.
-- The optimized Windows package launched under a non-elevated account in an external temporary directory with only the executable and loader. Four synthetic files loaded into the queue. This smoke test did not exercise a physical receiver.
-- The existing rc.1 security review and dependency audits are historical evidence. This patch introduces no dependency changes and does not claim a new full security audit.
+## Local outputs
 
-## Security assessment carried forward from rc.1
+| Path | Bytes | SHA-256 |
+| --- | ---: | --- |
+| artifacts/PKG-Nexus-v1.0.0-windows-x64.zip | 6,048,069 | `39422AC42230831F36FF43D61F2A93F040DAD3ABBA5678FFAE0F5B60DEC8BEEC` |
+| artifacts/SBOM.cdx.json | 179,623 | `EEF779E86C9BD03F52C895DC9D8A0D0727613354FDC189070D62138FEE2CDD35` |
+| artifacts/SHA256SUMS.txt | 181 | `628F0A7FB7C41961221AD826D68300421041C960E76FFE70BDBAFAC9C0B5FDFF` |
 
-| Area | Evidence and remaining risk |
-| --- | --- |
-| Network and authorization | Reviewed lib.rs, rpi.rs and server.rs. Private same-subnet host checks, explicit binding, peer filtering before HTTP, OS-generated 192-bit session paths, no redirects, proxy or automatic request retry. Plain HTTP permits observation and IP filtering cannot authenticate the peer. |
-| Package serving | Only the exact origin-form path maps to one pinned handle. Query content cannot pick a file. GET and HEAD, bounded range handling, read slots, connection limits, deadlines and revocation are covered in source and loopback tests. Repeated requests can still consume bandwidth. |
-| File and input boundaries | Native selection and queue IDs restrict paths. Checked ancestors, reparse rejection, read-only identity recheck and header bounds protect ordinary local use. A hostile share can misreport identity. Header validation cannot determine ownership or safety. SMB requests can stall or use Windows credentials. |
-| Images and metadata | Reviewed preview.rs and the renderer. Checked extents, limited SFO text, restricted PNG input, allocation ceilings, resized re-encoding and bounded session reuse. Cache holds 96 thumbnail results and one background. Matches use metadata only and can still be misleading. See [limits](EMBEDDED-METADATA.md). |
-| Desktop access | No Tauri plugin grants. CSP restricts scripts and local images. Explorer uses a queue reference, recheck and separate arguments. The parent folder is visible to the webview. Copy actions only write requested fields. Windows history may persist them. Local account compromise remains outside scope. |
-| Settings and logs | Versioned 32 KiB input limit, address and placement checks, typed faults and sanitized trace fields. Settings are unencrypted. Diagnostic sizes, timestamps and task IDs may identify activity. Raw receiver bodies, paths and tokens must stay out of reports. |
-| Recovery | Ambiguous submission stops progression. Retry requires operator action. Cancellation can be unconfirmed. Repeated byte counts and draining cannot prove installation or rule out late requests. |
-| Distribution | Unsigned executable, external WebView2 prerequisite and trusted extraction directory. Pinned loader SHA-256, reviewed component notices and locked manifests reduce substitution risk. Checksums require a trusted source. No independent security certification or legal clearance is implied. |
+The ZIP contains pkg-nexus.exe, WebView2Loader.dll, LICENSE, README.txt, 12 licensing files and an internal manifest. All 16 payload hashes and both external hashes verified. The external manifest excludes itself. The independent review copy at `artifacts/PKG-Nexus-v1.0.0-source.zip` contains the Git tree plus an internal manifest. Its separate .sha256 file and `artifacts/FINAL-REPORT.md` record post-checkpoint results outside the source tree to avoid circular hashes. Keep the review archive off the release.
 
-## Inventory and distribution
+## Next gates
 
-The portable ZIP contains the two runtime files, README.txt, LICENSE, SHA256SUMS.txt and licenses/. Notices include the generated Cargo and frontend notices, MPL source links, WebView2 terms, Rust library notices and GNU runtime texts. The source ZIP contains engineering documents, tests and public images. The release manifest covers both archives and the CycloneDX JSON.
+See [draft notes](RELEASE-NOTES.md), [exact GitHub commands and configuration](PUBLICATION.md) and [website handoff](WEBSITE-RELEASE-INFO.md). Plan private BigDyno/PKG-Nexus on main, then verify CI, draft assets, security settings and visibility under separate approvals. GitHub reporting availability is unconfirmed. No website URL has been announced.
 
-The flat CycloneDX 1.5 SBOM lists 431 Cargo components including the engine, 51 npm components and the loader, plus the application as the metadata component. It includes build, test and platform-specific inputs. Lockfile hashes identify downloaded packages. The executable and loader hashes identify the distributed files. Unique references, counts, repeat generation and binary hashes were checked. No independent schema certification or complete OS and compiler inventory is claimed.
-
-## Decision before stable release
-
-No known code blocker emerged. Before stable sign-off, record authorized Classic v1.02 and V3.58 runs against this exact artifact, an offline standard-user test on a clean second PC and a decision on unsigned distribution. Exercise real UNC availability, monitor changes, Explorer and clipboard policy, native taskbar appearance and file symlinks where supported. Restrict platform and receiver claims to verified combinations. Repeat advisory and checksum review if any artifact changes.
+Follow up on clean offline deployment, longer queues, physical stop and outage recovery, disconnected shares, mixed-DPI and shell behavior, file symlink privileges and signing. See the [acceptance checklist](PHYSICAL-VALIDATION.md) before expanding support claims.

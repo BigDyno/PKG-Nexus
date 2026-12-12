@@ -15,6 +15,10 @@ cargo build --workspace --locked
 cargo build --workspace --release --locked
 ```
 
+## Stable release validation
+
+[TEST-RESULTS.txt](TEST-RESULTS.txt) contains the local v1.0.0 command output. See [physical evidence](PHYSICAL-VALIDATION.md) and [release readiness](RELEASE-READINESS.md). Earlier sections below are historical records. The release toolchain is GNU x64. The GitHub workflow targets a hosted Windows runner using default stable Rust and is unexecuted on GitHub. It excludes the interactive taskbar smoke test and never publishes artifacts.
+
 ## Automated coverage
 
 `engine/src/tests.rs` starts a real Axum mock on an ephemeral loopback socket, submits synthetic tasks, inspects request bodies and drives HTTP downloads. No physical receiver, real package or external server is needed. Production address checks reject loopback. The tests call an internal constructor. Windows sparse-file tests run `fsutil sparse setflag` against a new temporary file and require a volume supporting sparse files.

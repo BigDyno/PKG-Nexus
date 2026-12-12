@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0 · 2026-12-12
+
+Initial stable version prepared locally after the operator verified rc.2 on both tested receivers. Includes the Precision Dark queue, local and SMB streaming, optional experimental advancement, bounded artwork previews, transfer diagnostics and native Windows integration. The runtime is unchanged from rc.2 apart from the version. The portable ZIP now has a versioned top-level folder. Release materials include a CycloneDX SBOM and separate SHA-256 manifest.
+
 ## 1.0.0-rc.2 · 2026-12-12
 
 - Recognize the first Classic v1.02 initialization reply without asserting progress. Preserve subsequent retry, cancellation and completion checks.

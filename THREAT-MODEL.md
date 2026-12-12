@@ -1,4 +1,4 @@
-# Threat model for v1.0.0-rc.2
+# Threat model for v1.0.0
 
 The protected assets are the selected package, unrelated PC files, network credentials, console state, private filenames and availability of the sender. The operator, local Windows installation and build chain are trusted. LAN hosts, HTTP inputs, received JSON and package metadata may be hostile.
 
@@ -20,7 +20,7 @@ The protected assets are the selected package, unrelated PC files, network crede
 | Thumbnail privacy | Explicit queued inputs only, session memory, no remote requests, no log values, no persistent cache | Artwork, filenames and identifiers are visible on screen and can appear in screenshots or process memory. |
 | Untrusted distribution folder | Extract verified ZIP into a fresh user-owned directory, loader hash pinned during packaging, run without elevation | The executable is unsigned. An attacker who can replace both an archive and its checksum can defeat a hash comparison. |
 | Unexpected network activity | No application updater, web assets or analytics. Receiver operations use the selected numeric address. Outgoing proxy and redirects disabled | OS servicing, WebView2 and user-selected network storage may connect independently. Idle snapshots cannot exclude transient traffic. |
-| Compatibility assumptions | Manual progression by default and explicit experimental opt-in. Distinct transfer and installation states | Prior physical transfers cover rawblue33 V3.58 and Classic v1.02. The rc.2 initialization rule and V3.53 need hardware validation. |
+| Compatibility assumptions | Manual progression by default and explicit experimental opt-in. Distinct transfer and installation states | Prior physical transfers cover rawblue33 V3.58 and Classic v1.02. The operator verified rc.2 initialization on Classic. V3.53 and other forks remain unverified. |
 | Supply chain compromise | Version locks, advisory checks, license collection and loader hash | Unsigned artifacts depend on trusted local build and distribution. |
 
 The test suite exercises the network and file boundaries using loopback and synthetic input. It does not model hardware behavior, adversarial routing, OS vulnerabilities or a compromised administrator.

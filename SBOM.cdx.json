@@ -6,7 +6,7 @@
     "component": {
       "type": "application",
       "name": "PKG Nexus",
-      "version": "1.0.0-rc.2",
+      "version": "1.0.0",
       "bom-ref": "pkg-nexus",
       "licenses": [
         {
@@ -18,7 +18,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c2e5687c5139316ab463d18b6c60333cb6e26a790f0dc8ea17370c92fb68de20"
+          "content": "375893f43fe0fd51ea9c6dafb701ba0624e2c7f188c7ac1bec9582692af60583"
         }
       ]
     }
@@ -2614,9 +2614,9 @@
     {
       "type": "library",
       "name": "nexus-engine",
-      "version": "1.0.0-rc.2",
-      "purl": "pkg:cargo/nexus-engine@1.0.0-rc.2",
-      "bom-ref": "pkg:cargo/nexus-engine@1.0.0-rc.2",
+      "version": "1.0.0",
+      "purl": "pkg:cargo/nexus-engine@1.0.0",
+      "bom-ref": "pkg:cargo/nexus-engine@1.0.0",
       "licenses": [
         {
           "license": {

@@ -2,6 +2,12 @@
 
 Use a trusted private LAN and trusted Windows storage. The user is responsible for the package, rights to install it, the selected adapter and the console address. LAN HTTP is cleartext and provides no cryptographic peer identity.
 
+## Reporting a vulnerability
+
+Please keep suspected vulnerabilities private. GitHub private vulnerability reporting is proposed and has not been enabled or verified for this project. Use **Security → Report a vulnerability** only if the repository actually offers it. If unavailable, request a private contact method from the maintainer without disclosing the issue. Do not post sensitive details in public issues or discussions.
+
+Include the affected build, prerequisites, observed impact and minimal synthetic reproduction. Redact private names, addresses, package URLs, tokens and paths. Do not send packages or credentials. Maintainers should acknowledge privately, assess affected versions, coordinate mitigation and agree on disclosure timing and credit. The current stable version is the focus for fixes.
+
 ## Runtime policy
 
 - No network discovery, DNS for RPI, proxy use, redirects, public URL input, telemetry, external web assets, updater, payload injection, port forwarding, privilege elevation or firewall configuration. Normal RPI operations address a single numeric private IPv4 host on the chosen interface subnet. Both outgoing control traffic and the ephemeral listener bind its local IP. Loopback receivers are only constructed in engine tests.
@@ -26,12 +32,13 @@ Only a queued ID can request a preview. The renderer cannot provide a path. Only
 
 The package folder command accepts an existing queue ID and an open flag. The renderer can see the selected parent folder. Explorer starts only after a read-only identity recheck, with a fixed executable and separate arguments. An unavailable share can stall the single worker. Explorer resolves the path itself and may report an error if storage changes. Copy actions use WebView2 clipboard writes for the displayed filename or validated title ID. No clipboard reader or shell permission was added. Clipboard history and screenshots may contain private data. Shared artwork can remain in memory after row removal until eviction or exit.
 
-## Release candidate review · 12 December 2026
+## Release review · 12 December 2026
 
-The v1.0.0-rc.1 review covered the source, locked dependencies, loopback tests, packaged executable and limited process observations. No confirmed high or critical defect was identified in that scope. This is a point-in-time assessment. See [Release readiness](RELEASE-READINESS.md) for coverage and remaining work.
+The v1.0.0 review covered the source, locked dependencies, loopback tests, packaged executable and limited process observations. No confirmed high or critical defect was identified in that scope. This is a point-in-time assessment. See [Release readiness](RELEASE-READINESS.md) for coverage and remaining work.
 
+- Use the reviewed ZIP rather than a raw output from a development directory. Rust can embed absolute compiler source paths even in a stripped executable. The release script remaps workspace and registry prefixes and checks for residual private paths. Never redistribute unreviewed development or historical builds.
 - Verify the archive using a checksum obtained through a trusted channel. The executable is unsigned. Extract to a fresh user-owned directory and retain the supplied loader. Never run elevated or mix files from different builds.
-- Version checks and IP filtering do not establish peer identity. Prior physical transfer evidence covers recommended rawblue33 V3.58 and flatz v1.02 on Classic (rc.1). V3.53 remains unverified. Treat automatic advancement as experimental. Completion cannot establish installation or guarantee that the receiver has released the URL.
+- Version checks and IP filtering do not establish peer identity. Prior physical transfer evidence covers recommended rawblue33 V3.58 and flatz v1.02 on Classic (rc.2). V3.53 remains unverified. Treat automatic advancement as experimental. Completion cannot establish installation or guarantee that the receiver has released the URL.
 - The production renderer uses local assets and Tauri IPC. No app analytics, public API, background updater or online image provider was found. Windows, WebView2 servicing and authorized network shares can generate independent traffic. The portable smoke test sampled the app process only.
 - The CycloneDX inventory covers locked inputs across targets, including development packages. It does not enumerate every Windows component or determine whether a dependency is reachable. Keep reviewing advisories and license terms before distribution.
 

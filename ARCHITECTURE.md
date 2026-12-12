@@ -65,12 +65,16 @@ Reviewed public snapshots on 2026-12-12. Links pin the GitHub trees examined. No
 
 The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/README) and [handler table](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/server.c) establish the classic POST operations. The [3.58 captures](https://github.com/pinkyBOZZ/PS-Package-Pusher/tree/b33b3267fa4eada7c999510e42b3b7effb0b644c/tests/fixtures/rpi-3.58) provide independent evidence for the lookup and progress fields. The operator confirmed a single v0.1.2 transfer on V3.58. The operator also confirmed automatic progression through two packages on v0.2.1.
 
-| Receiver | Starting port | Detection and expected support | Evidence limits |
-| --- | ---: | --- | --- |
-| rawblue33 3.53 | 12801 | Try classic lookup, direct install, progress with computed percent or bytes, best-effort stop. Version can remain unknown. | Project description and retrospective 3.55 README mention 3.53 dashboard and progress enhancements. Exact 3.53 API and port need confirmation. |
-| rawblue33 3.58 (recommended) | 12801 | Same direct family, optional GET `/api/status`, numeric host, decimal JSON, progress aliases, best-effort stop. | [V3.58 notes](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases/tag/V3.58) describe a status version, host checks, earlier concurrent-request crashes and a 30 s download stall timeout. A physical run reached 6,770,851,840 bytes in about 138 seconds with 137 successful polls. All 410 requests succeeded, including 407 with queries. |
-| Classic · flatz v1.02 | 12800 | POST family, no version request. Accepts string booleans and legacy bare hexadecimal numbers. | Physically transfer-tested with automatic advancement on PS4 Pro using rc.1. Other forks may differ. |
-| Other compatible variants | User supplied | Select the closest profile. Unknown status fields leave version blank. A failed lookup blocks submission. | No scanning, guessing ports or switching transports. Non-classic endpoints need an additional profile implementation. |
+| Receiver | PKG Nexus profile | Port | Evidence |
+| --- | --- | --- | --- |
+| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Physically transfer-tested on PS4 Pro. |
+| flatz v1.02 | Classic | 12800 | Physically transfer-tested on PS4 Pro. |
+| rawblue33 V3.53 | rawblue33 | 12801 is the profile default. Verify on receiver. | Hardware unverified. |
+| Other versions and forks | As applicable | Verify on receiver | Unverified. |
+
+[rawblue33 releases](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases) lists V3.58 under the V3.53 project name. [flatz source](https://github.com/flatz/ps4_remote_pkg_installer) is the developer repository. [PKG-Zone](https://pkg-zone.com/details/FLTZ00003) is a third-party listing for Remote PKG Installer v1.02 (FLTZ00003). Obtain the receiver separately. Neither receiver is bundled.
+
+Profile labels and editable defaults come from ui/main.tsx. Only rawblue33 attempts the optional status GET. Classic uses the POST family and accepts string booleans and legacy bare hexadecimal numbers. The startup exception is limited to the first Classic poll. See [physical evidence](PHYSICAL-VALIDATION.md).
 
 `Profile` controls optional probing, with defaults editable in the UI. Every request uses a numeric address. UI strings come from the application. Only validated numeric version, task and progress fields and error codes cross from RPI. The following operations are sequential.
 

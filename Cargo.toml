@@ -3,7 +3,7 @@ members = ["engine", "desktop"]
 resolver = "2"
 
 [workspace.package]
-version = "1.0.0-rc.2"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 

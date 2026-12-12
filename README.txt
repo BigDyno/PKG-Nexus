@@ -1,5 +1,5 @@
-PKG Nexus 1.0.0-rc.2
-Portable Windows x64 release candidate
+PKG Nexus 1.0.0
+Portable Windows x64
 
 Send legally obtained single-file PS4 packages and homebrew to a compatible
 Remote Package Installer (RPI) on your own trusted local network.
@@ -9,12 +9,16 @@ Getting started
    trusted channel. The executable is unsigned. Extract the entire archive
    into a new user-controlled folder. Keep WebView2Loader.dll beside
    pkg-nexus.exe. Do not substitute DLLs from other downloads.
-2. Use Windows x64 with Microsoft Edge WebView2 Runtime installed. Run
-   pkg-nexus.exe as a normal user. No developer tools are needed.
+2. Use Windows x64 with Microsoft Edge WebView2 Runtime installed.
+   https://developer.microsoft.com/microsoft-edge/webview2/#download-section
+   Run pkg-nexus.exe as a normal user. No developer tools are needed.
+   SmartScreen may warn about an unknown publisher. Keep Windows security
+   enabled. Stop if the source or checksum cannot be verified.
 3. Start the receiver on your PS4. Under Console, select the PC interface
    on the same private IPv4 subnet and enter the console IP and actual port.
    Recommended receiver: rawblue33 V3.58 (usual port 12801).
-   Classic (12800) was transfer-tested with flatz v1.02 on rc.1.
+   Classic (12800) was transfer-tested with flatz v1.02 on PS4 Pro.
+   rawblue33 V3.53 and other versions or forks are unverified.
    The receiver may briefly initialize statistics after accepting a task.
 4. Test connection. Add files or drop files or folders. Review scan results
    and queue order. Start queue submits a real installation request.
@@ -35,6 +39,9 @@ Troubleshooting and privacy
   Settings contain private addresses and may contain a folder path.
   Protocol logging is optional and resets on launch. Review logs before
   sharing. Clipboard history may retain copied filenames and IDs.
+
+Transfer speed depends on source storage, network and receiver behavior.
+Use automatic progression only with independent tasks you have verified.
 
 See LICENSE and licenses/ for attribution and component terms.
 PKG Nexus is independent of Sony Interactive Entertainment.

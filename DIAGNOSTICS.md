@@ -1,4 +1,6 @@
-# Diagnosing a transfer in v1.0.0-rc.2
+# Diagnosing a transfer in v1.0.0
+
+For receiver profiles, sources and network checks see [Troubleshooting](TROUBLESHOOTING.md).
 
 ## Initializing transfer statistics
 
