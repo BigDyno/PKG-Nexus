@@ -1,0 +1,11 @@
+# Third-party notices
+
+Original PKG Nexus source is under the MIT license in LICENSE. The five projects listed in [Architecture](ARCHITECTURE.md) were engineering references. No reference implementation code or assets are included. PS Package Pusher and Loopayeh/pkg-sender are MIT-licensed. ps4upload identifies GPL-3.0-or-later and additional component terms. No applicable reuse grant was identified for Gkiokan or rawblue33. Classic flatZ protocol information was checked against the public handler definitions. The mock and all test data were authored for this repository.
+
+## Distributed components
+
+- The Windows build uses Rust, Tokio, Axum, Hyper, Reqwest, Tauri, rfd, if-addrs, getrandom, Serde, React and their dependency graphs. Exact versions are recorded in Cargo.lock and package-lock.json. The portable ZIP includes DEPENDENCY-LICENSES.txt with dependency notices collected by scripts/notices.mjs. It includes build and test dependencies for completeness. Component license terms apply independently.
+- The source of each unmodified Rust crate, including Mozilla Public License 2.0 dependencies, can be downloaded via its versioned crates.io link in that file. The selectors package uses MPL 2.0. The notice generator includes the same license text from cssparser. Supplemental upstream licenses cover [webview2-rs](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE) and [alloc-stdlib](https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE).
+- WebView2Loader.dll x64 is copyright Microsoft Corporation. The copy supplied by webview2-com-sys 0.39.1 matches the [Microsoft.Web.WebView2 1.0.3800.47 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47) by SHA-256. The SDK LICENSE and NOTICE files are preserved in licenses/ and included as WebView2-LICENSE.txt and WebView2-NOTICE.txt in the ZIP. The [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) is a separate system prerequisite.
+
+PS4 and PlayStation are used to identify compatibility. This project is independent of Sony Interactive Entertainment.

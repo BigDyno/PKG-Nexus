@@ -1,0 +1,24 @@
+{
+  "name": "pkg-nexus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "format": "prettier --write ui index.html package.json tsconfig.json",
+    "lint": "tsc --noEmit && prettier --check ui index.html package.json tsconfig.json",
+    "desktop": "npm run build && cargo run --locked -p pkg-nexus"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.8.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "prettier": "^3.6.0",
+    "typescript": "^6.0.0",
+    "vite": "^8.0.0"
+  }
+}
