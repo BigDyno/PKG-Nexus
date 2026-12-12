@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0-rc.2 · 2026-12-12
+
+- Recognize the first Classic v1.02 initialization reply without asserting progress. Preserve subsequent retry, cancellation and completion checks.
+- Prevent an explicit zero length from completing via a conflicting percentage.
+- Show recovered status or queue completion in Activity and retain warning history.
+- Record physical rc.1 Classic transfer evidence. Keep rawblue33 V3.58 recommended.
+
+## 1.0.0-rc.1 · 2026-12-12
+
+Feature freeze at v0.4.1. Updated version and Windows resource attribution. Added a fixed settings compatibility test, audited dependencies and grouped notices under licenses/. Added the CycloneDX inventory, portable quick start, public screenshots, release notes and validation checklist. No transfer or UI behavior changes.
+
+The 0.1 series established single-file LAN transfers, task diagnostics and V3.58 query compatibility. The 0.2 series added discovery of local files, sequential queues, optional experimental advancement and Windows progress. The 0.4 series introduced Precision Dark, embedded previews, category-aware artwork reuse, a live graph and native package actions.
+
 ## 0.4.1 · 2026-12-12
 
 - Add category symbols and local fallbacks. Reuse available base-game art independently for update and DLC thumbnails and backgrounds.

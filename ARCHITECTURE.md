@@ -68,8 +68,8 @@ The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/m
 | Receiver | Starting port | Detection and expected support | Evidence limits |
 | --- | ---: | --- | --- |
 | rawblue33 3.53 | 12801 | Try classic lookup, direct install, progress with computed percent or bytes, best-effort stop. Version can remain unknown. | Project description and retrospective 3.55 README mention 3.53 dashboard and progress enhancements. Exact 3.53 API and port need confirmation. |
-| rawblue33 3.58 | 12801 | Same direct family, optional GET `/api/status`, numeric host, decimal JSON, progress aliases, best-effort stop. | [V3.58 notes](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases/tag/V3.58) describe a status version, host checks, earlier concurrent-request crashes and a 30 s download stall timeout. A physical run reached 6,770,851,840 bytes in about 138 seconds with 137 successful polls. All 410 requests succeeded, including 407 with queries. |
-| Classic flatZ | 12800 | POST family, no version request. Accepts string booleans and legacy bare hexadecimal numeric tokens outside JSON strings. | Original source and README. Forks can differ. |
+| rawblue33 3.58 (recommended) | 12801 | Same direct family, optional GET `/api/status`, numeric host, decimal JSON, progress aliases, best-effort stop. | [V3.58 notes](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases/tag/V3.58) describe a status version, host checks, earlier concurrent-request crashes and a 30 s download stall timeout. A physical run reached 6,770,851,840 bytes in about 138 seconds with 137 successful polls. All 410 requests succeeded, including 407 with queries. |
+| Classic · flatz v1.02 | 12800 | POST family, no version request. Accepts string booleans and legacy bare hexadecimal numbers. | Physically transfer-tested with automatic advancement on PS4 Pro using rc.1. Other forks may differ. |
 | Other compatible variants | User supplied | Select the closest profile. Unknown status fields leave version blank. A failed lookup blocks submission. | No scanning, guessing ports or switching transports. Non-classic endpoints need an additional profile implementation. |
 
 `Profile` controls optional probing, with defaults editable in the UI. Every request uses a numeric address. UI strings come from the application. Only validated numeric version, task and progress fields and error codes cross from RPI. The following operations are sequential.
@@ -98,6 +98,14 @@ Only the configured peer contributes to connection and parsed-request counters. 
 The single main window caches the last attempted taskbar state. Snapshot polling still runs every 350 ms. Only a transition or changed integer percentage emits a native call. Active transfers use Normal and the weighted queue percentage. Without an active row, including confirmation pauses, the app sends None without a value. The Windows backend processes the numeric setter after the state setter, so sending both previously re-enabled progress. A Tauri error adds a sanitized activity event without aborting a transfer or repeating identical requests.
 
 A successful manual test or the first Submitting report after receiver preflight records the destination and time in session memory. The UI matches profile, port, adapter and IP before displaying the last verification time. No heartbeat or extra receiver request is made.
+
+## Classic v1.02 compatibility
+
+The operator physically tested flatz Remote Package Installer v1.02 on a PS4 Pro using Classic on port 12800 with PKG Nexus v1.0.0-rc.1. Two base-game and update queues transferred successfully with automatic advancement. In the latest run the base package was 3.46 GiB and averaged 83.41 MiB/s. The queue averaged 79.23 MiB/s with 2/2 transferred, 241 HTTP requests, zero HTTP 404s and no final transfer faults. These are reported transfer observations, not installation confirmation or an rc.2 hardware run.
+
+Classic v1.02 can return a successful first task poll with explicit zero error, all four length and transferred counters zero, both remaining-time fields equal to 4294967295 and no percentage or alternate size counters. Only this shape on the first poll after an accepted Classic submission gets the informational Initializing stage. No bit mask is required. The trace keeps the sanitized numeric fields and reports result=Initializing. The response provides no progress or evidence of completion.
+
+The next check uses the existing two-second delay. A repeated placeholder or malformed poll follows the existing protocol retry path with capped backoff and unchanged inactivity and session deadlines. Nonzero task errors retain priority. Initialization during automatic verification cannot advance the queue. An explicit zero total cannot establish 100% via a conflicting percentage. rawblue33 V3.58 remains recommended and can report a valid explicit 0% while waiting for counters.
 
 ## Physical V3.58 observation
 

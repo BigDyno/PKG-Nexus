@@ -301,13 +301,35 @@ pub struct Progress {
 }
 
 impl Progress {
+    // Classic 1.02 can report unavailable statistics on its first successful poll.
+    // The caller checks the response envelope and limits this to a newly accepted task.
+    fn initializing(v: &Value) -> bool {
+        number(&v["error"]) == Some(0)
+            && matches!(error_code(v), Ok(None))
+            && ["length_total", "transferred_total", "length", "transferred"]
+                .iter()
+                .all(|k| number(&v[*k]) == Some(0))
+            && ["rest_sec_total", "rest_sec"]
+                .iter()
+                .all(|k| number(&v[*k]) == Some(u64::from(u32::MAX)))
+            && [
+                "progress_percent",
+                "total",
+                "total_size",
+                "transferred_bytes",
+            ]
+            .iter()
+            .all(|k| v.get(*k).is_none())
+    }
+
     pub(crate) fn parse(v: &Value) -> Result<Self> {
         if let Some(code) = error_code(v)? {
             return Err(Fault::ConsoleError(code));
         }
         let field = |names: &[&str]| names.iter().find_map(|k| number(&v[*k]));
         let received = field(&["transferred_total", "transferred_bytes", "transferred"]);
-        let total = field(&["length_total", "total", "total_size", "length"]).filter(|&n| n > 0);
+        let length = field(&["length_total", "total", "total_size", "length"]);
+        let total = length.filter(|&n| n > 0);
         let percent = received
             .zip(total)
             .map(|(r, t)| 100.0 * r as f64 / t as f64)
@@ -315,6 +337,10 @@ impl Progress {
             .or_else(|| number(&v["progress_percent"]).map(|n| n as f64))
             .filter(|p| (0.0..=100.0).contains(p))
             .ok_or(Fault::Protocol)?;
+        // A percentage-only reply is supported, but cannot override an explicit zero size.
+        if length == Some(0) && percent == 100.0 {
+            return Err(Fault::Protocol);
+        }
         let eta = field(&["rest_sec_total", "rest_sec"])
             .filter(|n| *n < 604800 && (*n > 0 || percent == 100.0));
         Ok(Self {
@@ -439,14 +465,20 @@ impl Receiver {
             .filter(|id| *id <= i32::MAX as u64)
             .ok_or(Fault::UnknownSubmission)
     }
-    pub(crate) async fn progress(&self, id: u64) -> Result<Progress> {
-        let result = self
-            .post("get_task_progress", json!({"task_id":id}))
-            .await
-            .and_then(|v| Progress::parse(&v));
+    pub(crate) async fn progress(&self, id: u64, first_poll: bool) -> Result<Option<Progress>> {
+        let result = self.post("get_task_progress", json!({"task_id":id})).await;
+        if first_poll
+            && self.profile == Profile::Classic
+            && result.as_ref().is_ok_and(Progress::initializing)
+        {
+            self.trace
+                .emit(|| format!("progress task_id={id} result=Initializing"));
+            return Ok(None);
+        }
+        let result = result.and_then(|v| Progress::parse(&v));
         self.trace
             .emit(|| format!("progress task_id={id} result={result:?}"));
-        result
+        result.map(Some)
     }
     pub(crate) async fn stop(&self, id: u64) -> Result<()> {
         self.post("stop_task", json!({"task_id":id}))

@@ -64,3 +64,38 @@ export function callbackStatus(
     (served === 0 ? " No package body bytes served." : "")
   );
 }
+
+type Activity = { time: number; event: string; fault: Fault | null };
+
+// Entries are newest first. Keep the full log intact when a poll recovers.
+export function activitySummary(
+  entries: Activity[],
+  stats?: { completed: number; total: number; skipped: number },
+  stage?: string,
+  blocked = false,
+) {
+  const current = entries[0];
+  const unresolved = blocked
+    ? entries.find((e) => e.event === "Failed" || e.event === "Stopped")
+    : undefined;
+  const retry =
+    stage === "Reconnecting"
+      ? entries.find((e) => e.event === "Reconnecting")
+      : undefined;
+  const latest = unresolved ?? retry ?? current;
+  const warning =
+    !!latest &&
+    ((!!latest.fault && latest.fault !== "Cancelled") ||
+      ["TaskbarUnavailable", "Reconnecting", "Failed"].includes(latest.event));
+  const completion =
+    !warning &&
+    !blocked &&
+    latest?.event === "ReportedComplete" &&
+    stage === "ReportedComplete" &&
+    stats &&
+    stats.completed > 0 &&
+    stats.completed === stats.total
+      ? `Queue completed · ${stats.completed}/${stats.total} transferred${stats.skipped ? " · " + stats.skipped + " skipped" : ""}. Verify installation on PS4.`
+      : undefined;
+  return { latest, warning, completion };
+}

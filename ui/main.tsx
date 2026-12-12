@@ -30,7 +30,12 @@ import {
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
-import { type Fault, describeFault, callbackStatus } from "./diagnostics";
+import {
+  type Fault,
+  activitySummary,
+  describeFault,
+  callbackStatus,
+} from "./diagnostics";
 
 function speed(n: number) {
   return (n / 1048576).toFixed(2) + " MiB/s";
@@ -168,6 +173,7 @@ const events: Record<string, string> = {
   Checking: "Checking the receiver",
   Submitting: "Submitting package URL",
   Waiting: "Waiting for console progress",
+  Initializing: "Waiting for receiver to initialize transfer statistics",
   Tracking: "Receiving console progress",
   Reconnecting: "Retrying progress checks",
   ReportedComplete: "Console reported 100%",
@@ -874,14 +880,12 @@ function App() {
     view?.paused,
     complete,
   );
-  const warning = view?.entries
-    .slice(0, 3)
-    .find(
-      (e) =>
-        (e.fault && e.fault !== "Cancelled") ||
-        ["TaskbarUnavailable", "Reconnecting"].includes(e.event),
-    );
-  const latest = warning ?? view?.entries[0];
+  const { latest, warning, completion } = activitySummary(
+    view?.entries ?? [],
+    stats,
+    r?.stage,
+    !!blocked,
+  );
   const connectionFields = (
     <div className="fields">
       <label>
@@ -988,7 +992,7 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small className="version">v0.4.1</small>
+        <small className="version">v1.0.0-rc.2</small>
         <span className="spacer" />
         <span className="lan">
           <Icon name="shield" />
@@ -1444,7 +1448,7 @@ function App() {
             {latest &&
               new Date(latest.time * 1000).toLocaleTimeString() +
                 " · " +
-                (events[latest.event] ?? latest.event) +
+                (completion ?? events[latest.event] ?? latest.event) +
                 (latest.fault
                   ? " · " + describeFault(latest.fault, faults)
                   : "")}

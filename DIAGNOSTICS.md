@@ -1,4 +1,12 @@
-# Diagnosing a transfer in v0.4.1
+# Diagnosing a transfer in v1.0.0-rc.2
+
+## Initializing transfer statistics
+
+Classic v1.02 can return a successful first task poll with explicit zero error, all four length and transferred counters zero, both remaining-time fields equal to 4294967295 and no percentage or alternate size counters. Only this shape on the first poll after an accepted Classic submission gets the informational Initializing stage. No bit mask is required. The trace keeps the sanitized numeric fields and reports result=Initializing. The response provides no progress or evidence of completion.
+
+The next check uses the existing two-second delay. A repeated placeholder or malformed poll follows the existing protocol retry path with capped backoff and unchanged inactivity and session deadlines. Nonzero task errors retain priority. Initialization during automatic verification cannot advance the queue. An explicit zero total cannot establish 100% via a conflicting percentage. rawblue33 V3.58 remains recommended and can report a valid explicit 0% while waiting for counters.
+
+The Activity headline follows the live retry, blocked outcome or latest event. Once progress recovers, expand Activity to review earlier warnings. The final transferred count excludes skipped rows, which are listed separately. Check installation on PS4.
 
 ## What the original run tells us
 

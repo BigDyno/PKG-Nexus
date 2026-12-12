@@ -12,7 +12,7 @@ Keep PKG Nexus a compact Windows LAN sender. The session queue, on-demand folder
 
 1. With specific authorization, test two independent packages on V3.58. Record late requests, console download status, installation status and the manual transition. Test experimental progression separately. Retain manual confirmation by default until a documented receiver signal reliably establishes safe advancement.
 2. Test standard-user portable operation on a clean PC, high DPI, removable drives, trusted SMB shares, offline storage and hardware cancellation and recovery.
-3. Check rawblue33 V3.53 and classic flatZ separately. Confirm progress fields, stop semantics and application behavior after a stalled transfer. Measure sustained throughput and resource use before tuning.
+3. Check rawblue33 V3.53 separately and verify the rc.2 startup correction on Classic v1.02. Confirm progress fields, stop semantics and application behavior after a stalled transfer. Measure sustained throughput and resource use before tuning.
 
 ## Outside the product scope
 

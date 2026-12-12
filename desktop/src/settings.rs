@@ -159,6 +159,34 @@ impl Placement {
 mod tests {
     use super::*;
     #[test]
+    fn loads_frozen_v041_settings_with_window_and_queue_preferences() {
+        // Independent of the current serializer, so field renames cannot silently pass.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(
+            &path,
+            br#"{
+            "version":1,
+            "window":{"x":12,"y":34,"width":1040,"height":750,"maximized":true},
+            "settings":{"local":"192.168.1.8","ip":"192.168.1.9","port":12801,
+                "profile":"Rawblue","recursive":true,"automatic":true,"notify":true},
+            "folder":null
+        }"#,
+        )
+        .unwrap();
+        let saved = Saved::load(&path).unwrap();
+        let window = saved.window.unwrap();
+        assert_eq!(
+            (window.x, window.y, window.width, window.height),
+            (12, 34, 1040, 750)
+        );
+        assert!(window.maximized);
+        let s = saved.settings;
+        assert_eq!(s.profile, Profile::Rawblue);
+        assert_eq!(s.ip, "192.168.1.9");
+        assert!(s.automatic && s.recursive && s.notify && !s.diagnostics);
+    }
+    #[test]
     fn settings_round_trip_and_validate_without_opening_last_folder() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");

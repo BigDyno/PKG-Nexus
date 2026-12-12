@@ -11,6 +11,7 @@ pub enum Stage {
     Checking,
     Submitting,
     Waiting,
+    Initializing,
     Tracking,
     Reconnecting,
     Draining,
@@ -139,7 +140,7 @@ async fn drive(
                         if !waiting {
                             time::sleep(Duration::from_secs(1 << failures.min(4))).await;
                         }
-                        receiver.progress(id).await.map(Reply::Progress)
+                        receiver.progress(id, waiting).await.map(Reply::Progress)
                     }
                 }
             };
@@ -186,7 +187,12 @@ async fn drive(
                     .emit(|| format!("install accepted task_id={id}"));
                 report.stage = Stage::Waiting;
             }
-            Ok(Reply::Progress(progress)) => {
+            Ok(Reply::Progress(None)) => {
+                // Keep the original first retry delay and inactivity deadline.
+                failures += 1;
+                report.stage = Stage::Initializing;
+            }
+            Ok(Reply::Progress(Some(progress))) => {
                 if report
                     .progress
                     .is_none_or(|prev| progress.percent > prev.percent)
@@ -204,7 +210,10 @@ async fn drive(
                         // Keep serving late ranges while checking for a delayed task error.
                         let verify = async {
                             time::sleep(Duration::from_secs(4)).await;
-                            receiver.progress(task_id.unwrap()).await
+                            receiver
+                                .progress(task_id.unwrap(), false)
+                                .await?
+                                .ok_or(Fault::Protocol)
                         };
                         let second = tokio::select! {
                             biased;
@@ -276,5 +285,5 @@ async fn drive(
 
 enum Reply {
     Accepted(u64),
-    Progress(Progress),
+    Progress(Option<Progress>),
 }

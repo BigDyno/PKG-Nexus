@@ -26,6 +26,15 @@ Only a queued ID can request a preview. The renderer cannot provide a path. Only
 
 The package folder command accepts an existing queue ID and an open flag. The renderer can see the selected parent folder. Explorer starts only after a read-only identity recheck, with a fixed executable and separate arguments. An unavailable share can stall the single worker. Explorer resolves the path itself and may report an error if storage changes. Copy actions use WebView2 clipboard writes for the displayed filename or validated title ID. No clipboard reader or shell permission was added. Clipboard history and screenshots may contain private data. Shared artwork can remain in memory after row removal until eviction or exit.
 
+## Release candidate review · 12 December 2026
+
+The v1.0.0-rc.1 review covered the source, locked dependencies, loopback tests, packaged executable and limited process observations. No confirmed high or critical defect was identified in that scope. This is a point-in-time assessment. See [Release readiness](RELEASE-READINESS.md) for coverage and remaining work.
+
+- Verify the archive using a checksum obtained through a trusted channel. The executable is unsigned. Extract to a fresh user-owned directory and retain the supplied loader. Never run elevated or mix files from different builds.
+- Version checks and IP filtering do not establish peer identity. Prior physical transfer evidence covers recommended rawblue33 V3.58 and flatz v1.02 on Classic (rc.1). V3.53 remains unverified. Treat automatic advancement as experimental. Completion cannot establish installation or guarantee that the receiver has released the URL.
+- The production renderer uses local assets and Tauri IPC. No app analytics, public API, background updater or online image provider was found. Windows, WebView2 servicing and authorized network shares can generate independent traffic. The portable smoke test sampled the app process only.
+- The CycloneDX inventory covers locked inputs across targets, including development packages. It does not enumerate every Windows component or determine whether a dependency is reachable. Keep reviewing advisories and license terms before distribution.
+
 ## Dependency review
 
 Both lockfiles are versioned. Inspect lockfile and license changes, review upstream advisories, regenerate the distribution notices and re-run the tests before distribution. Build-time audit tools require network access.

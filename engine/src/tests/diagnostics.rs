@@ -138,7 +138,7 @@ async fn failed_lookup_is_not_a_task_error() {
     }));
     let (r, lines) = capture(probe_server(app, Profile::Rawblue).await);
     assert_eq!(
-        r.progress(5).await.unwrap_err(),
+        r.progress(5, false).await.unwrap_err(),
         Fault::RejectedCode(RpiCode(0x80990019))
     );
     let text = lines.lock().unwrap().join("\n");

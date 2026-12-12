@@ -402,6 +402,12 @@ fn weighted_summary_and_final_rate_inputs() {
 }
 
 async fn automatic_mock(second: Value) -> (Receiver, Arc<Mutex<Vec<String>>>) {
+    scripted_mock(Profile::Classic, vec![full(), second]).await
+}
+async fn scripted_mock(
+    profile: Profile,
+    replies: Vec<Value>,
+) -> (Receiver, Arc<Mutex<Vec<String>>>) {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let log = calls.clone();
     let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -434,20 +440,15 @@ async fn automatic_mock(second: Value) -> (Receiver, Arc<Mutex<Vec<String>>>) {
             "/api/get_task_progress",
             post(move || {
                 let i = polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let response = second.clone();
-                async move { Json(if i == 0 { full() } else { response }) }
+                let response = replies[i.min(replies.len() - 1)].clone();
+                async move { Json(response) }
             }),
         )
         .route(
             "/api/stop_task",
             post(|| async { Json(json!({"status":"success"})) }),
         );
-    (
-        probe_server(app, Profile::Classic)
-            .await
-            .with_automatic(true),
-        calls,
-    )
+    (probe_server(app, profile).await.with_automatic(true), calls)
 }
 fn full() -> Value {
     json!({"status":"success","transferred_total":2048,"length_total":2048,"error":0})
@@ -545,4 +546,151 @@ async fn cancel_during_completion_blocks_automatic_next() {
 async fn stop_after_current_beats_automatic_advance() {
     let (q, r) = verify_second(full(), true, false).await;
     assert!(r.advance && !q.paused && q.active.is_none());
+}
+fn startup() -> Value {
+    json!({"status":"success","error":0,"bits":522,"length_total":0,"transferred_total":0,
+ "length":0,"transferred":0,"rest_sec_total":4294967295u64,"rest_sec":4294967295u64})
+}
+
+async fn startup_session(
+    profile: Profile,
+    replies: Vec<Value>,
+    cancel_at: Option<Stage>,
+) -> (Queue, Vec<Report>, String) {
+    let (_dir, mut q) = prepared();
+    let file = q.begin(q.revision, false).unwrap();
+    let (receiver, calls) = scripted_mock(profile, replies).await;
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let log = lines.clone();
+    let receiver = receiver.with_diagnostics(move |line| log.lock().unwrap().push(line));
+    let (tx, rx) = oneshot::channel();
+    let mut sender = Some(tx);
+    let mut reports = Vec::new();
+    timeout(
+        Duration::from_secs(20),
+        run(receiver, file.reopen().unwrap(), rx, |r| {
+            if Some(r.stage) == cancel_at
+                && let Some(tx) = sender.take()
+            {
+                tx.send(()).unwrap();
+            }
+            q.update(r);
+            reports.push(r);
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    let trace = lines.lock().unwrap().join("\n");
+    (q, reports, trace)
+}
+
+#[tokio::test]
+async fn classic_initialization_recovers_and_allows_verified_advance() {
+    let mut first = startup();
+    first["bits"] = json!(0);
+    let partial = json!({"status":"success","error":0,"length_total":2048,"transferred_total":512});
+    let (q, events, trace) =
+        startup_session(Profile::Classic, vec![first, partial, full(), full()], None).await;
+    assert!(events.iter().any(|r| r.stage == Stage::Initializing
+        && r.progress.is_none()
+        && r.fault.is_none()
+        && !r.advance));
+    assert!(
+        events
+            .iter()
+            .any(|r| r.stage == Stage::Tracking && r.progress.unwrap().percent == 25.)
+    );
+    assert!(!events.iter().any(|r| r.stage == Stage::Reconnecting));
+    assert!(q.can_advance(*events.last().unwrap()));
+    assert!(trace.contains("result=Initializing") && trace.contains("rest_sec_total=4294967295"));
+    assert_eq!(trace.matches("op=get_task_progress ").count(), 4);
+}
+
+#[tokio::test]
+async fn classic_immediate_completion_still_requires_a_second_exact_report() {
+    let (q, events, trace) =
+        startup_session(Profile::Classic, vec![startup(), full(), full()], None).await;
+    assert!(q.can_advance(*events.last().unwrap()));
+    assert_eq!(trace.matches("op=get_task_progress ").count(), 3);
+    assert!(
+        events
+            .iter()
+            .any(|r| r.stage == Stage::Draining && !r.advance)
+    );
+}
+#[tokio::test]
+async fn startup_shape_during_verification_is_uncertain() {
+    let (q, events, _) =
+        startup_session(Profile::Classic, vec![startup(), full(), startup()], None).await;
+    let last = *events.last().unwrap();
+    assert_eq!(last.fault, Some(Fault::ProgressUnavailable));
+    assert!(!q.can_advance(last));
+    assert_eq!(q.rows()[0].status, Status::Uncertain);
+}
+#[tokio::test]
+async fn repeated_initialization_escalates_to_protocol_retry() {
+    let (q, events, _) =
+        startup_session(Profile::Classic, vec![startup()], Some(Stage::Reconnecting)).await;
+    assert!(events.iter().any(|r| r.stage == Stage::Initializing));
+    assert!(
+        events
+            .iter()
+            .any(|r| r.stage == Stage::Reconnecting && r.fault == Some(Fault::Protocol))
+    );
+    assert_eq!(q.summary().completed, 0);
+}
+#[tokio::test]
+async fn cancel_during_initialization_stops_known_task() {
+    let (q, events, trace) =
+        startup_session(Profile::Classic, vec![startup()], Some(Stage::Initializing)).await;
+    assert_eq!(events.last().unwrap().fault, Some(Fault::Cancelled));
+    assert_eq!(trace.matches("op=stop_task ").count(), 1);
+    assert_eq!(trace.matches("op=get_task_progress ").count(), 1);
+    assert_eq!(q.rows()[0].status, Status::Cancelled);
+}
+#[tokio::test]
+async fn rawblue_zero_percent_remains_progress_and_verifies_normally() {
+    let mut first = startup();
+    first["progress_percent"] = json!(0);
+    first["total"] = json!(0);
+    first["transferred_bytes"] = json!(0);
+    let (q, events, _) = startup_session(Profile::Rawblue, vec![first, full(), full()], None).await;
+    assert!(
+        events
+            .iter()
+            .any(|r| r.stage == Stage::Tracking && r.progress.unwrap().percent == 0.)
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|r| matches!(r.stage, Stage::Initializing | Stage::Reconnecting))
+    );
+    assert!(q.can_advance(*events.last().unwrap()));
+}
+#[tokio::test]
+async fn initialization_never_masks_task_faults_or_malformed_statistics() {
+    for profile in [Profile::Classic, Profile::Rawblue] {
+        for (field, value, fault) in [
+            (
+                "error_code",
+                json!("0x80991404"),
+                Fault::ConsoleError(RpiCode(0x80991404)),
+            ),
+            ("error", json!("bad"), Fault::Protocol),
+            ("rest_sec", json!(0), Fault::Protocol),
+            ("transferred", json!(1), Fault::Protocol),
+            ("progress_percent", json!(100), Fault::Protocol),
+            ("length_total", Value::Null, Fault::Protocol),
+        ] {
+            let mut data = startup();
+            data[field] = value;
+            let api = Router::new().route(
+                "/api/get_task_progress",
+                post(move || async move { Json(data) }),
+            );
+            let receiver = probe_server(api, profile).await;
+            assert_eq!(receiver.progress(1, true).await.unwrap_err(), fault);
+        }
+    }
 }

@@ -1,4 +1,12 @@
-# PKG Nexus v0.4.1 · Precision Polish
+# PKG Nexus v1.0.0-rc.2
+
+This patch corrects Classic v1.02 initialization and recovered Activity headlines. The first known startup placeholder carries no transfer statistics. Subsequent invalid responses retain the normal retry behavior. The [release report](RELEASE-READINESS.md) lists changed files and separates rc.1 hardware observations from rc.2 automated coverage.
+
+## v1.0.0-rc.1
+
+The feature freeze preserves the v0.4.1 behavior described below. See [Release readiness](RELEASE-READINESS.md) for current build evidence, distribution changes, risk review and pending hardware checks.
+
+## v0.4.1 · Precision Polish
 
 12 December 2026 · Windows x64 · Local baseline a408791. The v0.4.0 portable ZIP is preserved. Performance work remains deferred.
 

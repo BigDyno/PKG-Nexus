@@ -1,0 +1,40 @@
+PKG Nexus 1.0.0-rc.2
+Portable Windows x64 release candidate
+
+Send legally obtained single-file PS4 packages and homebrew to a compatible
+Remote Package Installer (RPI) on your own trusted local network.
+
+Getting started
+1. Compare the ZIP's SHA-256 with the release manifest obtained through a
+   trusted channel. The executable is unsigned. Extract the entire archive
+   into a new user-controlled folder. Keep WebView2Loader.dll beside
+   pkg-nexus.exe. Do not substitute DLLs from other downloads.
+2. Use Windows x64 with Microsoft Edge WebView2 Runtime installed. Run
+   pkg-nexus.exe as a normal user. No developer tools are needed.
+3. Start the receiver on your PS4. Under Console, select the PC interface
+   on the same private IPv4 subnet and enter the console IP and actual port.
+   Recommended receiver: rawblue33 V3.58 (usual port 12801).
+   Classic (12800) was transfer-tested with flatz v1.02 on rc.1.
+   The receiver may briefly initialize statistics after accepting a task.
+4. Test connection. Add files or drop files or folders. Review scan results
+   and queue order. Start queue submits a real installation request.
+5. Keep the PC, console and storage awake. A completed transfer means the
+   receiver reported completion. Verify installation in PS4 Downloads.
+   In manual mode verify the PS4 has finished using the file before
+   confirming the next item. Auto advance is experimental and opt-in.
+
+Troubleshooting and privacy
+- If the PS4 cannot download, check the selected adapter, subnet, guest
+  network isolation and inbound access for the app on the trusted network.
+  Keep firewall protection enabled. Never forward ports to the Internet.
+- If submission is uncertain, inspect Downloads before retrying. Cancellation
+  is best effort. Closing ends sharing and discards the queue.
+- HTTP traffic is unencrypted. Peer checks rely on IP addresses. Use only
+  trusted networks and storage. Header checks cannot verify package safety.
+- Settings and logs live in %LOCALAPPDATA%\local.pkgnexus.desktop.
+  Settings contain private addresses and may contain a folder path.
+  Protocol logging is optional and resets on launch. Review logs before
+  sharing. Clipboard history may retain copied filenames and IDs.
+
+See LICENSE and licenses/ for attribution and component terms.
+PKG Nexus is independent of Sony Interactive Entertainment.

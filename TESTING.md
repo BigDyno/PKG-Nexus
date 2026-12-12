@@ -27,6 +27,16 @@ cargo build --workspace --release --locked
 | Authorization | Wrong peer, invalid path, traversal, query strings, invalid method and old token after server restart |
 | Session | Single direct submission, poll failure and recovery, separate PC and console metrics, uncertain replies, stop with ID, cancel during submission and URL revocation |
 
+## v1.0.0-rc.2 validation on 2026-12-12
+
+The [transcript](TEST-RESULTS.txt) covers 87 distinct passes. The seven new Rust loopback cases and two new Activity tests are described in [Release readiness](RELEASE-READINESS.md). The Classic receiver hardware evidence belongs to rc.1. No physical rc.2 installation was attempted. See [pending physical checks](PHYSICAL-VALIDATION.md).
+
+## v1.0.0-rc.1 validation on 2026-12-12
+
+See [Release readiness](RELEASE-READINESS.md) and [actual results](TEST-RESULTS.txt). The new frozen settings sample protects v0.4.1 compatibility independently of the current serializer. The 56 engine and seven desktop tests passed in each profile. Run the graphical test separately with `cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture`. Together with 14 Node tests and the native smoke test this gives 78 distinct passes. Windows junction checks ran. Creating a file symlink was unavailable.
+
+The packaged RC ran with a fresh WebView2 profile and only its two runtime files in an external temporary directory, under a non-elevated token and system-only PATH. The existing local settings profile was retained. See the [physical checklist](PHYSICAL-VALIDATION.md) for untested conditions.
+
 ## v0.4.1 validation on 2026-12-12
 
 14 Node tests, 56 engine tests and 6 regular desktop tests passed. Both Rust profiles passed. The separate Windows taskbar smoke test accepted 10%, 50%, 100% and clear. Total 77 distinct tests. Windows did not grant file symlink privilege. Junction checks ran. TypeScript, Prettier, Vite, rustfmt, strict Clippy, debug and release builds, npm audit and Windows GNU cargo-deny advisories passed. See TEST-RESULTS.txt.
