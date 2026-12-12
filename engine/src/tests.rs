@@ -1,5 +1,6 @@
 use super::*;
 mod diagnostics;
+mod queue;
 use crate::server::Server;
 use axum::{
     Json, Router,

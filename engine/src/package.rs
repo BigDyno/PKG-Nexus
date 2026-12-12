@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read},
-    path::Path,
+    path::{Component, Path, PathBuf},
     sync::Arc,
 };
 
@@ -18,6 +18,7 @@ pub struct Metadata {
 pub struct Package {
     file: Arc<File>,
     pub(crate) meta: Metadata,
+    fingerprint: Fingerprint,
 }
 
 impl Package {
@@ -25,7 +26,7 @@ impl Package {
         &self.meta
     }
 
-    /// Keep the validated handle for the entire selection. No request ever reopens a path.
+    /// Keep the validated handle for the entire transfer. No request ever reopens a path.
     pub fn open(path: &Path) -> Result<Self> {
         if !path.is_absolute()
             || !path
@@ -34,40 +35,27 @@ impl Package {
         {
             return Err(Fault::FileType);
         }
+        check_path(path)?;
+        let _parents = guard_dirs(path.parent().ok_or(Fault::FileType)?)?;
         let mut options = OpenOptions::new();
         #[cfg(windows)]
         {
-            use std::{
-                os::windows::fs::OpenOptionsExt,
-                path::{Component, Prefix},
-            };
-            let Some(Component::Prefix(prefix)) = path.components().next() else {
-                return Err(Fault::FileType);
-            };
-            match prefix.kind() {
-                Prefix::Disk(_) | Prefix::VerbatimDisk(_) => {}
-                Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share)
-                    if !host.is_empty()
-                        && !host.to_string_lossy().contains('@')
-                        && !share.is_empty()
-                        && !share.eq_ignore_ascii_case("pipe")
-                        && !share.eq_ignore_ascii_case("mailslot")
-                        && !share.eq_ignore_ascii_case("DavWWWRoot") => {}
-                _ => return Err(Fault::FileType),
-            }
-            if path
-                .components()
-                .any(|c| matches!(c,Component::Normal(s) if s.to_string_lossy().contains(':')))
-            {
-                return Err(Fault::FileType);
-            }
-            options.share_mode(1); // FILE_SHARE_READ
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(1).custom_flags(0x00200000); // READ, OPEN_REPARSE_POINT
+        }
+        #[cfg(unix)]
+        if std::fs::symlink_metadata(path)
+            .map_err(|_| Fault::FileAccess)?
+            .is_symlink()
+        {
+            return Err(Fault::FileType);
         }
         let mut file = options
             .read(true)
             .open(path)
             .map_err(|_| Fault::FileAccess)?;
         let attrs = file.metadata().map_err(|_| Fault::FileAccess)?;
+        reject_link(&attrs)?;
         let size = attrs.len();
         if !attrs.is_file() || size < 0x440 {
             return Err(Fault::Header);
@@ -104,6 +92,11 @@ impl Package {
             .take(255)
             .collect();
         Ok(Self {
+            fingerprint: Fingerprint {
+                identity: identity(&file)?,
+                modified: attrs.modified().map_err(|_| Fault::FileAccess)?,
+                header: h,
+            },
             file: Arc::new(file),
             meta: Metadata {
                 name,
@@ -124,5 +117,193 @@ impl Package {
         }
         data.truncate(n);
         Ok(data)
+    }
+}
+
+// Lexical only. Also usable for checking stored folder preferences without I/O.
+pub fn check_path(path: &Path) -> Result<()> {
+    if !path.is_absolute() || path.as_os_str().len() > 8192 || path.components().count() > 96 {
+        return Err(Fault::FileType);
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return Err(Fault::FileType);
+        };
+        match prefix.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => {}
+            Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => {
+                for part in [host, share] {
+                    let text = part.to_string_lossy();
+                    if text.is_empty()
+                        || text.ends_with([' ', '.'])
+                        || text.contains(['@', ':', '/', '\\'])
+                    {
+                        return Err(Fault::FileType);
+                    }
+                }
+                if ["pipe", "mailslot", "DavWWWRoot"]
+                    .iter()
+                    .any(|s| share.eq_ignore_ascii_case(s))
+                {
+                    return Err(Fault::FileType);
+                }
+            }
+            _ => return Err(Fault::FileType),
+        }
+    }
+    for c in path.components() {
+        match c {
+            Component::CurDir | Component::ParentDir => return Err(Fault::FileType),
+            Component::Normal(s) => {
+                let part = s.to_string_lossy();
+                let base = part
+                    .split('.')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end()
+                    .to_ascii_uppercase();
+                if part.ends_with([' ', '.'])
+                    || part.contains([':', '\\', '/', '\0'])
+                    || matches!(
+                        base.as_str(),
+                        "NUL" | "AUX" | "PRN" | "CON" | "CONIN$" | "CONOUT$"
+                    )
+                    || (base.starts_with("COM") || base.starts_with("LPT"))
+                        && base.chars().count() == 4
+                        && base.ends_with([
+                            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '¹', '²', '³',
+                        ])
+                {
+                    return Err(Fault::FileType);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn reject_link(m: &std::fs::Metadata) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if m.file_attributes() & 0x400 != 0 {
+            return Err(Fault::FileType);
+        }
+    }
+    if m.is_symlink() {
+        return Err(Fault::FileType);
+    }
+    Ok(())
+}
+
+// Walk from the root down, opening the reparse point itself. On Windows deny
+// delete sharing while traversing so an ancestor cannot be swapped for a link.
+pub(crate) fn guard_dirs(dir: &Path) -> Result<Vec<File>> {
+    check_path(dir)?;
+    let mut guards = Vec::new();
+    let parents: Vec<_> = dir.ancestors().filter(|p| p.is_absolute()).collect();
+    for p in parents.into_iter().rev() {
+        let mut opts = OpenOptions::new();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            opts.access_mode(0x80)
+                .share_mode(3)
+                .custom_flags(0x02200000);
+        }
+        #[cfg(unix)]
+        {
+            reject_link(&std::fs::symlink_metadata(p).map_err(|_| Fault::FileAccess)?)?;
+            opts.read(true);
+        }
+        let file = opts.open(p).map_err(|_| Fault::FileAccess)?;
+        let m = file.metadata().map_err(|_| Fault::FileAccess)?;
+        reject_link(&m)?;
+        if !m.is_dir() {
+            return Err(Fault::FileType);
+        }
+        guards.push(file);
+    }
+    Ok(guards)
+}
+
+#[cfg(windows)]
+fn identity(file: &File) -> Result<(u64, u64, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: file owns the live handle and info is a writable output buffer.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(Fault::FileAccess);
+    }
+    let pair = |hi: u32, lo: u32| ((hi as u64) << 32) | lo as u64;
+    Ok((
+        info.dwVolumeSerialNumber as u64,
+        pair(info.nFileIndexHigh, info.nFileIndexLow),
+        pair(
+            info.ftCreationTime.dwHighDateTime,
+            info.ftCreationTime.dwLowDateTime,
+        ),
+    ))
+}
+#[cfg(unix)]
+fn identity(file: &File) -> Result<(u64, u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = file.metadata().map_err(|_| Fault::FileAccess)?;
+    Ok((m.dev(), m.ino(), m.ctime_nsec() as u64))
+}
+
+#[derive(Clone, PartialEq)]
+struct Fingerprint {
+    identity: (u64, u64, u64),
+    modified: std::time::SystemTime,
+    header: [u8; 0x438],
+}
+
+#[derive(Clone)]
+pub struct PackageRef {
+    path: PathBuf,
+    fingerprint: Fingerprint,
+    pub(crate) meta: Metadata,
+}
+impl PackageRef {
+    pub fn inspect(path: &Path) -> Result<Self> {
+        let p = Package::open(path)?;
+        Ok(Self {
+            path: path.to_owned(),
+            fingerprint: p.fingerprint,
+            meta: p.meta,
+        })
+    }
+    pub fn metadata(&self) -> &Metadata {
+        &self.meta
+    }
+    pub fn reopen(&self) -> Result<Package> {
+        let p = Package::open(&self.path)?;
+        if self.fingerprint != p.fingerprint || self.meta.size != p.meta.size {
+            return Err(Fault::Changed);
+        }
+        Ok(p)
+    }
+    pub(crate) fn key(&self) -> String {
+        path_key(&self.path)
+    }
+}
+
+pub(crate) fn path_key(p: &Path) -> String {
+    let normalized: PathBuf = p.components().collect();
+    let s = normalized
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_lowercase();
+    if let Some(rest) = s.strip_prefix(r"\\?\unc\") {
+        format!(r"\\{rest}")
+    } else {
+        s.trim_start_matches(r"\\?\").to_owned()
     }
 }

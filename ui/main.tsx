@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, memo, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
@@ -11,6 +11,7 @@ type Settings = {
   port: number;
   profile: "Rawblue" | "Classic";
   diagnostics: boolean;
+  recursive: boolean;
 };
 type Detection = { profile: Settings["profile"]; version: string | null };
 type Progress = {
@@ -28,11 +29,33 @@ type Report = {
   rate: number;
   progress: Progress | null;
 };
+type Meta = { name: string; size: number; content_id: string };
+type Row = {
+  id: number;
+  meta: Meta;
+  status: string;
+  percent: number;
+  fault: Fault | null;
+};
+type Preview = [string, Fault | null, Meta | null];
 type View = {
-  package: { name: string; content_id: string; size: number } | null;
-  selection: number;
-  choosing: boolean;
-  active: boolean;
+  rows: Row[] | null;
+  revision: number;
+  active: number | null;
+  blocked: number | null;
+  paused: boolean;
+  stopping: boolean;
+  scanning: boolean;
+  scan_id: number;
+  results: number;
+  counts: {
+    visited: number;
+    found: number;
+    skipped: number;
+    duplicates: number;
+    cancelled: boolean;
+    limited: boolean;
+  };
   dragging: boolean;
   report: Report | null;
   entries: { time: number; event: string; fault: Fault | null }[];
@@ -45,8 +68,13 @@ const faults: Record<string, string> = {
     "Select a private IPv4 interface. Refresh after changing networks.",
   Address:
     "Enter a different host on the selected private subnet and a port from 1 to 65535.",
-  FileType: "Choose one local or network .pkg file.",
+  FileType: "Select a regular .pkg file without links or special paths.",
   FileAccess: "Cannot read this package. Check access and the network share.",
+  Limit: "Queue limit reached. Select fewer packages (2,048 maximum).",
+  Settings: "Cannot save preferences. Check local app data permissions.",
+  Changed: "File changed since selection. Remove it and add it again.",
+  DrainTimeout:
+    "An HTTP request was still open at shutdown. Check Downloads on the console.",
   Header:
     "Invalid header, content ID or size. Choose a complete, single PS4 package.",
   Bind: "Cannot serve on this interface. Check that the adapter is still connected.",
@@ -67,6 +95,14 @@ const faults: Record<string, string> = {
   Internal: "The operation failed. Restart PKG Nexus and try again.",
 };
 const events: Record<string, string> = {
+  Draining: "Finishing package requests",
+  Revalidating: "Rechecking package",
+  SettingsFailed: "Preferences unavailable",
+  ScanCancelled: "Scan cancelled",
+  QueueUpdated: "Queue updated",
+  QueueStopped: "Queue stop requested",
+  Added: "Added packages to queue",
+  Checked: "File check finished",
   Ready: "Ready for a local transfer",
   Testing: "Testing the RPI connection",
   Connected: "RPI connection verified",
@@ -109,6 +145,9 @@ const icons = {
   log: "M4 5h16M4 12h16M4 19h10",
   shield: "M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z M8.5 11.5l2.5 2.5 5-5",
   refresh: "M3 11a9 9 0 0 1 15-6l3 3m0-6v6h-6m6 5a9 9 0 0 1-15 6l-3-3m0 6v-6h6",
+  plus: "M5 12h14M12 5v14",
+  folder:
+    "M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18",
   send: "M3 3l19 9-19 9 4-9zM7 12h15",
 };
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -129,108 +168,391 @@ function Icon({ name }: { name: keyof typeof icons }) {
   );
 }
 
+const status: Record<string, string> = {
+  Pending: "Queued",
+  Transferring: "Transferring",
+  ReportedComplete: "Transfer reported complete",
+  Failed: "Failed",
+  Cancelled: "Cancelled",
+  Uncertain: "Outcome uncertain",
+  Skipped: "Skipped",
+};
+function idText(m: Meta) {
+  const id = m.content_id.slice(7, 16);
+  return (/^[A-Z]{4}[0-9]{5}$/.test(id) ? id + " · " : "") + m.content_id;
+}
+function toggle(prev: Set<number>, id: number) {
+  const next = new Set(prev);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+function Results({
+  items,
+  finish,
+  busy,
+  error,
+}: {
+  items: Preview[];
+  error: string;
+  finish: (ids: number[]) => void;
+  busy: boolean;
+}) {
+  const valid = items.flatMap(([, , file], i) => (file ? [i] : []));
+  const [picks, pick] = useState(new Set<number>());
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        finish([]);
+      }}
+      aria-label="Scan results"
+    >
+      {error && <span className="bad">{error}</span>}
+      <h2>
+        <Icon name="folder" />
+        Scan results{" "}
+        <small>
+          {valid.length} valid of {items.length}
+        </small>
+      </h2>
+      <div className="line">
+        <button onClick={() => pick(new Set(valid))}>Select all</button>
+        <button onClick={() => pick(new Set())}>Deselect all</button>
+        <span className="spacer" />
+        <small>{picks.size} selected</small>
+      </div>
+      <div className="results">
+        {items.map(([name, f, m], i) => (
+          <label key={i}>
+            <input
+              type="checkbox"
+              disabled={!m}
+              checked={picks.has(i)}
+              onChange={() => pick(toggle(picks, i))}
+            />
+            <span className="grow">
+              {name}
+              <small className={f ? "bad" : ""}>
+                {m ? idText(m) : describeFault(f, faults)}
+              </small>
+            </span>
+            {m && bytes(m.size)}
+          </label>
+        ))}
+      </div>
+      <div className="line">
+        <span className="spacer" />
+        <button disabled={busy} onClick={() => finish([])}>
+          Dismiss
+        </button>
+        <button
+          disabled={busy || !picks.size}
+          className="primary"
+          onClick={() => finish(valid.filter((i) => picks.has(i)))}
+        >
+          Add selected
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+const List = memo(function List({
+  rows,
+  active,
+  selected,
+  setSelected,
+  edit,
+}: {
+  rows: Row[];
+  active: number | null;
+  selected: Set<number>;
+  setSelected: (s: Set<number>) => void;
+  edit: (op: unknown) => void;
+}) {
+  const [over, hover] = useState<number | null>(null);
+  const movable = rows.filter((x) => x.id !== active);
+  const move = (id: number, target: number) => {
+    if (target && target !== id && target !== active)
+      edit({ Move: { id, target } });
+  };
+  return (
+    <div className="list">
+      <div className="columns head">
+        <input
+          aria-label="Select all inactive packages"
+          type="checkbox"
+          disabled={!movable.length}
+          checked={!!movable.length && movable.every((x) => selected.has(x.id))}
+          onChange={(e) =>
+            setSelected(
+              new Set(e.target.checked ? movable.map((x) => x.id) : []),
+            )
+          }
+        />
+        <span>Package</span>
+        <span>Size</span>
+        <span>Status</span>
+        <span>Order</span>
+      </div>
+      {rows.map(({ id, meta, status: s, percent, fault }, i) => {
+        const fixed = id === active;
+        const invalid =
+          typeof fault === "string" &&
+          ["Changed", "FileAccess", "Header", "FileType"].includes(fault);
+        return (
+          <div
+            data-id={id}
+            key={id}
+            className={
+              "columns item " +
+              (over === id
+                ? "over "
+                : fixed
+                  ? "current "
+                  : selected.has(id)
+                    ? "picked "
+                    : "")
+            }
+          >
+            <input
+              aria-label={"Select " + meta.name}
+              type="checkbox"
+              disabled={fixed}
+              checked={!fixed && selected.has(id)}
+              onChange={() => setSelected(toggle(selected, id))}
+            />
+            <div className="file">
+              <strong title={meta.name}>{meta.name}</strong>
+              <small title={idText(meta)}>{idText(meta)}</small>
+            </div>
+            <div>
+              {bytes(meta.size)}
+              <small className={invalid ? "bad" : "ok"}>
+                {invalid ? "Recheck failed" : "✓ Valid"}
+              </small>
+            </div>
+            <div
+              className={
+                s === "Uncertain" || s === "Failed"
+                  ? "bad"
+                  : s === "ReportedComplete"
+                    ? "ok"
+                    : ""
+              }
+            >
+              {status[s]} · {Math.floor(percent)}%
+              <progress aria-label={meta.name} value={percent} max="100" />
+            </div>
+            <div className="order">
+              <span
+                className="handle"
+                title="Drag to reorder"
+                onPointerDown={(e) => {
+                  if (!fixed) e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const list = e.currentTarget.closest(".list")!;
+                  const box = list.getBoundingClientRect();
+                  if (e.clientY < box.top + 48) list.scrollTop -= 14;
+                  if (e.clientY > box.bottom - 22) list.scrollTop += 14;
+                  const to = Number(
+                    document
+                      .elementFromPoint(e.clientX, e.clientY)
+                      ?.closest<HTMLElement>("[data-id]")?.dataset.id,
+                  );
+                  hover(to && to !== active ? to : null);
+                }}
+                onPointerUp={() => {
+                  if (over && !fixed) move(id, over);
+                  hover(null);
+                }}
+                onPointerCancel={() => hover(null)}
+              >
+                ⠿
+              </span>
+              {[-1, 1].map((d) => (
+                <button
+                  key={d}
+                  aria-label={"Move " + meta.name + (d < 0 ? " up" : " down")}
+                  disabled={fixed || !rows[i + d] || rows[i + d]?.id === active}
+                  onClick={() => move(id, rows[i + d].id)}
+                >
+                  {d < 0 ? "↑" : "↓"}
+                </button>
+              ))}
+              <button
+                aria-label={"Remove " + meta.name}
+                disabled={fixed}
+                onClick={() => edit({ Remove: [id] })}
+              >
+                ×
+              </button>
+            </div>
+            {fault && (
+              <div className="rowerror">{describeFault(fault, faults)}</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
 function App() {
   const [interfaces, setInterfaces] = useState<Adapter[]>([]);
-  const [settings, setSettings] = useState<Settings>({
+  const [settings, set] = useState<Settings>({
     local: "",
     ip: "",
     port: 12801,
     profile: "Rawblue",
     diagnostics: false,
+    recursive: false,
   });
+  const [loaded, load] = useState(false);
   const [detected, detect] = useState<Detection | null>(null);
   const [testing, test] = useState(false);
-  const [failed, fail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, alert] = useState("");
   const [view, setView] = useState<View | null>(null);
+  const [rows, show] = useState<Row[]>([]);
+  const [selected, select] = useState(new Set<number>());
+  const [preview, previewSet] = useState<Preview[]>([]);
+  const rev = useRef<number | null>(null);
+  const tick = useRef(0);
+  const scanId = useRef(-1);
+  const active = view?.active ?? null;
   const r = view?.report,
-    p = view?.package,
-    progress = r?.progress;
-  const locked = !!view?.active || testing || busy;
+    p = r?.progress,
+    c = view?.counts;
+  const current = rows.find((x) => x.id === active),
+    blocked = rows.find((x) => x.id === view?.blocked);
+  const locked = !loaded || !!active || !!view?.paused || testing || busy;
   const ready =
-    !!settings.ip &&
-    !!settings.local &&
+    settings.ip &&
+    interfaces.some((a) => a.ip === settings.local) &&
     Number.isInteger(settings.port) &&
-    settings.port >= 1 &&
+    settings.port > 0 &&
     settings.port <= 65535;
+  const picks = rows
+    .filter((x) => selected.has(x.id) && x.id !== active)
+    .map((x) => x.id);
   function change(patch: Partial<Settings>) {
-    setSettings((prev) => ({ ...prev, ...patch }));
-    detect(null);
-    fail(false);
+    const next = { ...settings, ...patch };
+    set(next);
     alert("");
+    if (!("recursive" in patch || "diagnostics" in patch)) detect(null);
+    if (!("diagnostics" in patch))
+      void invoke("save_settings", {
+        settings: {
+          ...next,
+          port:
+            Number.isInteger(next.port) && next.port > 0 && next.port <= 65535
+              ? next.port
+              : 0,
+        },
+      }).catch(() => alert(faults.Settings));
   }
   function refresh() {
-    change({ local: "" });
     invoke<Adapter[]>("adapters")
       .then(setInterfaces)
       .catch(() => alert(faults.Interface));
   }
+  async function update() {
+    const ticket = ++tick.current;
+    const next = await invoke<View>("snapshot", { revision: rev.current });
+    if (ticket !== tick.current) return;
+    if (next.rows) {
+      const data = next.rows;
+      rev.current = next.revision;
+      show(data);
+      select(
+        (prev) =>
+          new Set(
+            data
+              .filter((x) => prev.has(x.id) && x.id !== next.active)
+              .map((x) => x.id),
+          ),
+      );
+    }
+    setView(next);
+    if (next.results && scanId.current !== next.scan_id) {
+      const data = await invoke<Preview[]>("results", { id: next.scan_id });
+      if (ticket === tick.current) {
+        scanId.current = next.scan_id;
+        previewSet(data);
+      }
+    } else if (!next.results) previewSet((prev) => (prev.length ? [] : prev));
+  }
   useEffect(() => {
     refresh();
-    let closing = false;
+    invoke<Settings>("preferences")
+      .then((saved) => {
+        set({ ...saved, diagnostics: false });
+        load(true);
+      })
+      .catch(() => alert(faults.Settings));
     let timer: number;
-    async function update() {
+    let stop = false;
+    async function poll() {
       try {
-        const state = await invoke<View>("snapshot");
-        if (!closing) setView(state);
+        await update();
       } catch {
         alert(faults.Internal);
       }
-      if (!closing) timer = window.setTimeout(update, 400);
+      if (!stop) timer = window.setTimeout(poll, 350);
     }
-    void update();
+    void poll();
     return () => {
-      closing = true;
+      stop = true;
       clearTimeout(timer);
     };
   }, []);
-  async function check() {
-    test(true);
-    detect(null);
-    fail(false);
-    alert("");
-    try {
-      detect(await invoke<Detection>("test_connection", { settings }));
-    } catch (e) {
-      fail(true);
-      alert(describeFault(e, faults));
-    } finally {
-      test(false);
-    }
-  }
-  async function action(command: string) {
+  async function action(name: string, args: Record<string, unknown> = {}) {
     setBusy(true);
     alert("");
     try {
-      await invoke(
-        command,
-        command === "install" ? { settings, selection: view?.selection } : {},
-      );
-      setView(await invoke<View>("snapshot"));
+      await invoke(name, args);
+      await update();
     } catch (e) {
       alert(describeFault(e, faults));
     } finally {
       setBusy(false);
     }
   }
-  const connection = testing
-    ? "Testing…"
-    : r?.stage === "Reconnecting"
-      ? "Retrying"
-      : failed
-        ? "Failed"
-        : detected
-          ? detected.version
-            ? "RPI " + detected.version
-            : "RPI verified"
-          : "Untested";
-  const message =
-    error ||
-    (view?.entries[0]?.event === "SelectionFailed"
-      ? describeFault(view.entries[0].fault, faults)
-      : null) ||
-    (r?.fault && r.fault !== "Cancelled" ? describeFault(r.fault, faults) : "");
+  async function check() {
+    test(true);
+    alert("");
+    detect(null);
+    try {
+      detect(await invoke<Detection>("test_connection", { settings }));
+    } catch (e) {
+      alert(describeFault(e, faults));
+    } finally {
+      test(false);
+    }
+  }
+  const edit = useRef((op: unknown) => void action("edit", { op }));
+  const act = (op: unknown) => void action("edit", { op });
+  const start = (confirm: boolean) =>
+    void action("start", { revision: view?.revision, settings, confirm });
+  const name = detected
+    ? "RPI " + (detected.version ?? "verified")
+    : testing
+      ? "Testing…"
+      : "Untested";
+  const pct = p?.percent ?? 0;
+  const display = useMemo(
+    () =>
+      rows.map((row) => (row.id === active ? { ...row, percent: pct } : row)),
+    [rows, active, pct],
+  );
   return (
     <main>
       <header>
@@ -238,215 +560,304 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small>v0.1.2</small>
+        <small>v0.2.0</small>
         <div className="spacer" />
-        <div className="lan">
-          <Icon name="shield" /> LAN only
-        </div>
+        <span className="lan">
+          <Icon name="shield" />
+          LAN only
+        </span>
       </header>
-      <div className="grid">
-        <section className="connection">
-          <h2>
-            <Icon name="console" />
-            Console
-            <span className="spacer" />
-            <span
-              className={
-                "badge " +
-                (failed
-                  ? "bad"
-                  : r?.stage === "Reconnecting"
-                    ? ""
-                    : detected
-                      ? "good"
-                      : "")
-              }
-            >
-              {connection}
-            </span>
-          </h2>
-          <fieldset disabled={locked}>
-            <label htmlFor="adapter">PC network interface</label>
-            <div className="row">
-              <select
-                id="adapter"
-                value={settings.local}
-                onChange={(e) => change({ local: e.target.value })}
-              >
-                <option value="">
-                  {interfaces.length
-                    ? "Select interface"
-                    : "No private IPv4 interface"}
-                </option>
-                {interfaces.map((a) => (
-                  <option key={a.ip} value={a.ip}>
-                    {a.ip} · {a.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="square"
-                title="Refresh network interfaces"
-                aria-label="Refresh network interfaces"
-                onClick={refresh}
-              >
-                <Icon name="refresh" />
-              </button>
-            </div>
-            <label>
-              Receiver profile
-              <select
-                value={settings.profile}
-                onChange={(e) => {
-                  const raw = e.target.value === "Rawblue";
-                  change({
-                    profile: raw ? "Rawblue" : "Classic",
-                    port: raw ? 12801 : 12800,
-                  });
-                }}
-              >
-                <option value="Rawblue">rawblue33 RPI</option>
-                <option value="Classic">Classic RPI (flatZ)</option>
-              </select>
-            </label>
-            <div className="address">
-              <label>
-                PS4 IPv4 address
-                <input
-                  value={settings.ip}
-                  placeholder="192.168.1.20"
-                  maxLength={15}
-                  spellCheck={false}
-                  onChange={(e) => change({ ip: e.target.value.trim() })}
-                />
-              </label>
-              <label>
-                RPI port
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={settings.port || ""}
-                  onChange={(e) => change({ port: Number(e.target.value) })}
-                />
-              </label>
-            </div>
-            <button className="check" disabled={!ready} onClick={check}>
-              {testing ? "Testing…" : "Test connection"}
-            </button>
-          </fieldset>
-        </section>
-        <section className="package">
-          <h2>
-            <Icon name="box" />
-            Package
-          </h2>
-          <button
-            className={"drop " + (view?.dragging && !locked ? "over" : "")}
-            disabled={locked || view?.choosing}
-            onClick={() => action("choose")}
+      <section className="console">
+        <div className="consolelabel">
+          <b>
+            <Icon name="console" /> Console
+          </b>
+          <small className={detected ? "ok" : ""}>{name}</small>
+        </div>
+        <label>
+          PS4 address
+          <input
+            value={settings.ip}
+            spellCheck={false}
+            maxLength={15}
+            placeholder="192.168.1.20"
+            disabled={locked}
+            onChange={(e) => change({ ip: e.target.value.trim() })}
+          />
+        </label>
+        <label>
+          Receiver
+          <select
+            disabled={locked}
+            value={settings.profile}
+            onChange={(e) =>
+              change({
+                profile: e.target.value as Settings["profile"],
+                port: e.target.value === "Classic" ? 12800 : 12801,
+              })
+            }
           >
+            <option value="Rawblue">rawblue33</option>
+            <option value="Classic">Classic</option>
+          </select>
+        </label>
+        <label>
+          Port
+          <input
+            type="number"
+            min="1"
+            max="65535"
+            value={settings.port || ""}
+            disabled={locked}
+            onChange={(e) => change({ port: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          PC interface
+          <select
+            disabled={locked}
+            value={
+              interfaces.some((a) => a.ip === settings.local)
+                ? settings.local
+                : ""
+            }
+            onChange={(e) => change({ local: e.target.value })}
+          >
+            <option value="">Select adapter</option>
+            {interfaces.map((a, i) => (
+              <option key={i} value={a.ip}>
+                {a.ip} · {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          disabled={locked}
+          aria-label="Refresh adapters"
+          onClick={() => {
+            detect(null);
+            refresh();
+          }}
+        >
+          <Icon name="refresh" />
+        </button>
+        <button disabled={locked || !ready} onClick={check}>
+          Test connection
+        </button>
+      </section>
+      {error && (
+        <div role="alert">
+          {error}
+          <button onClick={() => alert("")}>Dismiss</button>
+        </div>
+      )}
+      <section className={"queue " + (view?.dragging ? "drag" : "")}>
+        <div className="line tools">
+          <h2>
             <Icon name="box" />
-            {view?.choosing ? (
-              <strong>Selecting package…</strong>
-            ) : p ? (
-              <>
-                <strong title={p.name}>{p.name}</strong>
-                <code>{p.content_id}</code>
-                <span>{bytes(p.size)} · Header validated</span>
-              </>
-            ) : (
-              <>
-                <strong>Drop a .pkg file here</strong>
-                <span>Choose one file from this PC or a network share</span>
-              </>
-            )}
-            <span className="browse">
-              {p ? "Change package" : "Browse files"}
-            </span>
-          </button>
-          {p && (
-            <button
-              className="clear"
-              disabled={locked || view?.choosing}
-              onClick={() => action("clear_package")}
-            >
-              Clear
-            </button>
-          )}
-        </section>
-      </div>
-      <section>
-        <h2>
-          <Icon name="activity" />
-          Installation
+            Queue
+          </h2>
+          <small>
+            {rows.length} {rows.length === 1 ? "package" : "packages"} ·{" "}
+            {bytes(rows.reduce((sum, x) => sum + x.meta.size, 0))}
+          </small>
           <span className="spacer" />
-          {view?.active ? (
-            <button
-              className="danger"
-              disabled={busy || r?.stage === "Stopping"}
-              onClick={() => action("cancel")}
-            >
-              Cancel transfer
-            </button>
+          <label title="Include subfolders in scans and folder drops">
+            <input
+              type="checkbox"
+              disabled={!loaded || view?.scanning}
+              checked={settings.recursive}
+              onChange={(e) => change({ recursive: e.target.checked })}
+            />
+            Recursive
+          </label>
+          <button
+            disabled={busy || view?.scanning}
+            onClick={() => action("choose", { folder: true })}
+          >
+            <Icon name="folder" />
+            Scan folder
+          </button>
+          <button
+            className="accent"
+            disabled={busy || view?.scanning}
+            onClick={() => action("choose", { folder: false })}
+          >
+            <Icon name="plus" />
+            Add files
+          </button>
+        </div>
+        {view?.scanning ? (
+          <div className="line scan" role="status">
+            Scanning · {c?.visited} checked · {c?.found} PKGs found
+            <span className="spacer" />
+            <button onClick={() => action("cancel_scan")}>Cancel scan</button>
+          </div>
+        ) : c &&
+          (c.limited ||
+            c.skipped ||
+            c.cancelled ||
+            c.duplicates ||
+            (c.visited && !c.found)) ? (
+          <small className="scan">
+            {c.cancelled
+              ? "Scan cancelled"
+              : c.found +
+                " found · " +
+                c.skipped +
+                " skipped · " +
+                c.duplicates +
+                " duplicates"}
+            {c.limited ? " · Limit reached. Try a smaller folder." : ""}
+          </small>
+        ) : null}
+        {rows.length ? (
+          <List
+            rows={active ? display : rows}
+            active={active}
+            selected={selected}
+            setSelected={select}
+            edit={edit.current}
+          />
+        ) : (
+          <div className="drop">
+            <Icon name="folder" />
+            <b>Drop PKG files or folders here</b>
+            <small>
+              Add files directly or scan a folder to choose packages.
+            </small>
+          </div>
+        )}
+        <div className="line batch">
+          <small>
+            {rows.length
+              ? "Drop files or folders to add more"
+              : "Queue is empty"}
+          </small>
+          <div className="spacer" />
+          <button
+            disabled={!picks.length}
+            onClick={() => act({ Remove: picks })}
+          >
+            Remove {picks.length || "selected"}
+          </button>
+          <button
+            disabled={!rows.some((x) => x.status === "ReportedComplete")}
+            onClick={() => act("ClearCompleted")}
+          >
+            Clear completed
+          </button>
+          <button
+            disabled={!!active || !rows.length}
+            onClick={() => act("Clear")}
+          >
+            Clear queue
+          </button>
+        </div>
+      </section>
+      <section className="transfer">
+        <div className="line">
+          <h2>
+            <Icon name="activity" />
+            Transfer
+          </h2>
+          <span className="grow" role="status">
+            {active
+              ? (r ? events[r.stage] : "Rechecking") +
+                " · " +
+                current?.meta.name
+              : blocked
+                ? status[blocked.status] + " · " + blocked.meta.name
+                : view?.paused
+                  ? "Verify completion on PS4 to continue."
+                  : r?.stage === "ReportedComplete"
+                    ? "Transfer reported complete · Verify on PS4"
+                    : rows.length
+                      ? "Ready to start"
+                      : "Idle"}
+          </span>
+          {active ? (
+            <>
+              <button
+                disabled={view?.stopping}
+                onClick={() => action("stop_after")}
+              >
+                {view?.stopping
+                  ? "Stopping after current"
+                  : "Stop after current"}
+              </button>
+              <button className="danger" onClick={() => action("cancel")}>
+                Cancel transfer
+              </button>
+            </>
+          ) : blocked ? (
+            <>
+              <button onClick={() => act({ Skip: blocked.id })}>
+                Skip package
+              </button>
+              <button
+                className="accent"
+                onClick={() => act({ Retry: blocked.id })}
+              >
+                Retry package
+              </button>
+            </>
+          ) : view?.paused ? (
+            <>
+              <button onClick={() => action("stop_after")}>End queue</button>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => start(true)}
+              >
+                Confirm &amp; continue
+              </button>
+            </>
           ) : (
             <button
               className="primary"
-              disabled={locked || !p || !detected || view?.choosing}
-              onClick={() => action("install")}
+              disabled={
+                locked || !ready || !rows.some((x) => x.status === "Pending")
+              }
+              onClick={() => start(false)}
             >
               <Icon name="send" />
-              Install on PS4
+              Start queue
             </button>
           )}
-        </h2>
-        <div className="line" aria-live="polite">
-          {r
-            ? events[r.stage]
-            : !detected
-              ? "Test the console connection to begin"
-              : !p
-                ? "Select a package to continue"
-                : "Ready to install"}
-          <b>{progress ? progress.percent.toFixed(1) + "%" : "—"}</b>
         </div>
-        <progress
-          aria-label="Last console progress"
-          max="100"
-          value={progress?.percent ?? 0}
-        />
+        {blocked && (
+          <small className="bad">
+            Check the console first. Retry returns this package to the front for
+            a new Start. {blocked.fault && describeFault(blocked.fault, faults)}
+          </small>
+        )}
+        <div className="line">
+          <progress max="100" value={pct} aria-label="Console progress" />
+          <b>{(Math.floor(pct * 10) / 10).toFixed(1)}%</b>
+        </div>
         <div className="metrics">
-          <div>
-            PC bytes served<b>{r ? bytes(r.served) : "—"}</b>
-          </div>
-          <div>
-            Throughput<b>{r ? bytes(r.rate) + "/s" : "—"}</b>
-          </div>
-          <div>
-            Console received
-            <b>{progress?.received != null ? bytes(progress.received) : "—"}</b>
-          </div>
-          <div>
-            Console ETA
-            <b>
-              {duration(
-                view?.active && r?.stage === "Tracking" ? progress?.eta : null,
-              )}
-            </b>
-          </div>
+          <span>
+            PC served <b>{r ? bytes(r.served) : "—"}</b>
+          </span>
+          <span>
+            5s average <b>{active && r ? bytes(r.rate) + "/s" : "—"}</b>
+          </span>
+          <span>
+            Console received{" "}
+            <b>{p?.received != null ? bytes(p.received) : "—"}</b>
+          </span>
+          <span>
+            ETA{" "}
+            <b>{duration(active && r?.stage === "Tracking" ? p?.eta : null)}</b>
+          </span>
         </div>
         {r && r.connections != null && (
-          <div className="callback">
+          <small>
             {r.task_id != null && "Task " + r.task_id + " · "}
-            {callbackStatus(
-              r.connections,
-              r.requests,
-              r.served,
-              !!view?.active,
-            )}
-          </div>
+            {callbackStatus(r.connections, r.requests, r.served, !!active)}
+          </small>
         )}
-        {message && <div role="alert">{message}</div>}
       </section>
       <section className="history">
         <h2>
@@ -461,9 +872,7 @@ function App() {
               type="checkbox"
               checked={settings.diagnostics}
               disabled={locked || !view?.protocol_available}
-              onChange={(e) =>
-                setSettings({ ...settings, diagnostics: e.target.checked })
-              }
+              onChange={(e) => change({ diagnostics: e.target.checked })}
             />
             {view && !view.protocol_available
               ? "Protocol log unavailable"
@@ -489,6 +898,16 @@ function App() {
           ))}
         </div>
       </section>
+      {preview.length > 0 && (
+        <Results
+          error={error}
+          items={preview}
+          busy={busy}
+          finish={(indices) =>
+            void action("include", { id: view?.scan_id, indices })
+          }
+        />
+      )}
     </main>
   );
 }

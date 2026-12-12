@@ -1,10 +1,10 @@
-# Diagnosing a transfer in v0.1.2
+# Diagnosing a transfer in v0.2.0
 
 ## What the original run tells us
 
 The v0.1.0 activity sequence reached Waiting and Tracking before failing on the next poll. Submission returned a usable task ID and at least one progress reply parsed. The old parser treated any non-null `error` that failed unsigned conversion as a task failure, just as it did a genuine nonzero code. The log lost the value and recorded no callback evidence. The original cause cannot be recovered from those entries. Storage, a rejected URL and an unexpected reply remain unproven.
 
-The v0.1.1 retest reported `0x80991404`. This is consistent with a package fetch receiving HTTP 404. The request trace was unavailable. A loopback test reproduced a 404 on the correct package path with an appended query. v0.1.2 accepts that request while rejecting incorrect paths, invalid tokens and unauthorized clients. Physical confirmation remains pending.
+The v0.1.1 retest reported `0x80991404`. This is consistent with a package fetch receiving HTTP 404. The request trace was unavailable. A loopback test reproduced a 404 on the correct package path with an appended query. v0.1.2 accepts that request while rejecting incorrect paths, invalid tokens and unauthorized clients. A subsequent operator run on V3.58 completed with 407 query-bearing requests out of 410 and zero local 404s.
 
 A later submission returned `0x80990015` after three successful package reads (200, 206, 206). No task ID was issued. HTTP 200 on the install API means the HTTP request succeeded, while the response body indicates that task registration failed. This is a separate failure from the earlier 404.
 
@@ -14,7 +14,7 @@ The [PS4 error catalogue](https://www.psdevwiki.com/ps4/CE) identifies `0x809900
 
 ## Collect a trace
 
-1. Open the v0.1.2 build. Check **Protocol log** beside **Activity** before testing the connection. This setting is off at launch. The test performs a lookup and an optional status probe. It does not submit an installation.
+1. Open the v0.2.0 build. Check **Protocol log** beside **Activity** before testing the connection. This setting is off at launch. The test performs a lookup and an optional status probe. It does not submit an installation.
 2. Only for an intended, authorized installation, observe the task ID and callback summary under Installation. Keep the window open through the result. After ambiguous submission or a rejected stop, check the PS4 before another attempt. The app never resubmits automatically.
 3. Open `%LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log`. The default `diagnostic.log` in that directory retains activity and error codes even with protocol logging off. Neither file is in the portable folder.
 4. Review the time window from `install submitting` to `session outcome`, including nearby connection close records. Times are Unix seconds. Connection numbers restart for each listener. The optional file includes task IDs and byte counts. Review excerpts before sharing. Keep package metadata, IPs, raw console logs and URLs private.
@@ -23,7 +23,7 @@ Both files truncate at the next write after reaching 256 KiB. A full protocol qu
 
 ## Read the evidence
 
-For a transfer that started its listener, v0.1.2 writes a final `CallbackSummary` to `diagnostic.log` even with protocol logging off. `with_query` counts requests carrying a query. `http_404` counts 404 responses from this package listener only. `body_started=true` means the server produced at least one body byte. If the console reports 404 while `http_404=0`, check the console for a previous task using an expired URL. The console code alone cannot identify the server that replied.
+For a transfer that started its listener, PKG Nexus writes a final `CallbackSummary` to `diagnostic.log` even with protocol logging off. `with_query` counts requests carrying a query. `http_404` counts 404 responses from this package listener only. `body_started=true` means the server produced at least one body byte. If the console reports 404 while `http_404=0`, check the console for a previous task using an expired URL. The console code alone cannot identify the server that replied.
 
 | Observation | Interpretation and next check |
 | --- | --- |
@@ -51,3 +51,7 @@ For a transfer that started its listener, v0.1.2 writes a final `CallbackSummary
 The [rawblue33 V3.58 release notes](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases/tag/V3.58) describe missing tasks after completion, self-update restrictions and a 30-second stall timeout. The published tree contained no V3.58 receiver source. The original [flatZ progress handler](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/server.c) and [installer](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/installer.c) distinguish signed task results from API errors.
 
 [PS Package Pusher captures](https://github.com/pinkyBOZZ/PS-Package-Pusher/tree/b33b3267fa4eada7c999510e42b3b7effb0b644c/tests/fixtures/rpi-3.58), its [client](https://github.com/pinkyBOZZ/PS-Package-Pusher/blob/b33b3267fa4eada7c999510e42b3b7effb0b644c/src/rpi/client.rs), [type handling](https://github.com/pinkyBOZZ/PS-Package-Pusher/blob/b33b3267fa4eada7c999510e42b3b7effb0b644c/src/rpi/types.rs) and [code catalogue](https://github.com/pinkyBOZZ/PS-Package-Pusher/blob/b33b3267fa4eada7c999510e42b3b7effb0b644c/lang/en.json) informed the independent tests. Its [changelog](https://github.com/pinkyBOZZ/PS-Package-Pusher/blob/b33b3267fa4eada7c999510e42b3b7effb0b644c/CHANGELOG.md) describes a query-string compatibility issue. These findings are diagnostic leads. No particular code has been established for the first physical test.
+
+## Queue stops
+
+A changed, inaccessible or malformed file fails revalidation before submission. Add the file again only after checking it. A missing submission reply, an unconfirmed stop or a request drain timeout requires checking the console. Never infer installation from the progress counter. Retry requeues a single entry for a separate Start. Skip leaves it out. Both operations are local. Credentials, settings, filenames and scan paths do not belong in diagnostic reports.

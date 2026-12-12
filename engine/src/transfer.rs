@@ -13,6 +13,7 @@ pub enum Stage {
     Waiting,
     Tracking,
     Reconnecting,
+    Draining,
     ReportedComplete,
     Stopping,
     Stopped,
@@ -102,7 +103,7 @@ async fn drive(
         _ = &mut *cancel => return Err(Fault::Cancelled),
         result = receiver.probe() => { result?; }
     }
-    let server = Server::listen(
+    let mut server = Server::listen(
         receiver.local,
         *receiver.remote.ip(),
         package,
@@ -113,6 +114,7 @@ async fn drive(
     let mut task_id = None;
     let start = Instant::now();
     let mut measured = start;
+    let mut history = std::collections::VecDeque::from([(start, 0u64)]);
     let mut active = start;
     let mut sample = time::interval(Duration::from_millis(500));
     sample.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
@@ -154,7 +156,13 @@ async fn drive(
                         if elapsed < 0.4 { continue; }
                         let bytes = server.bytes();
                         if bytes > report.served { active = Instant::now(); }
-                        report.rate = ((bytes - report.served) as f64 / elapsed) as u64;
+                        let now = Instant::now();
+                        while history.len() > 1 && now.duration_since(history[1].0) >= Duration::from_secs(5) {
+                            history.pop_front();
+                        }
+                        let (since, previous) = history[0];
+                        report.rate = ((bytes - previous) as f64 / now.duration_since(since).as_secs_f64()) as u64;
+                        history.push_back((now, bytes));
                         report.served = bytes;
                         report.sample_requests(&server);
                         measured = Instant::now();
@@ -181,7 +189,14 @@ async fn drive(
                 }
                 report.progress = Some(progress);
                 if progress.percent == 100.0 {
-                    break Ok(());
+                    report.stage = Stage::Draining;
+                    report.rate = 0;
+                    report.fault = None;
+                    publish(*report);
+                    break tokio::select! {
+                        _ = &mut *cancel => Err(Fault::Cancelled),
+                        outcome = server.drain() => outcome
+                    };
                 }
                 report.stage = Stage::Tracking;
                 report.fault = None;

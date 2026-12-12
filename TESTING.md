@@ -10,7 +10,7 @@ npm.cmd run build
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
-cargo test --release --locked -p nexus-engine
+cargo test --workspace --release --locked
 cargo build --workspace --locked
 cargo build --workspace --release --locked
 ```
@@ -26,6 +26,14 @@ cargo build --workspace --release --locked
 | HTTP | Full GET and HEAD, explicit, open and suffix ranges, end clipping, 416 errors, repeated and conditional ranges, sparse tail beyond 4 GiB, concurrent offsets and interrupted reads |
 | Authorization | Wrong peer, invalid path, traversal, query strings, invalid method and old token after server restart |
 | Session | Single direct submission, poll failure and recovery, separate PC and console metrics, uncertain replies, stop with ID, cancel during submission and URL revocation |
+
+## v0.2.0 results on 2026-12-12
+
+All 45 engine and two desktop tests passed in both debug and release. All three Node tests passed. Strict Clippy, Rust formatting, TypeScript, Prettier, Vite and both workspace builds succeeded. See TEST-RESULTS.txt for actual command output. These are 50 distinct tests. Repeating the Rust tests in release verifies the optimized code.
+
+The queue regressions in `engine/src/tests/queue.rs` cover multi-file insertion and duplicates, reordering and removal, active protection, clearing completed rows, explicit confirmation and stop after current. Loopback tests cover one submission per package, cancellation, registration refusal, ambiguous replies, late query requests and a stalled drain. Other cases cover recursion, a Windows directory held exclusively, malformed files, 303 entries, a 5 GiB sparse file, replacement, deletion, case folding, a real junction loop, scan cancellation and input bounds. The additional Windows file symlink fixture needs symlink privileges, which were unavailable. The junction and file symlink use the same reparse rejection condition. Desktop tests cover settings round trips, missing folders, unsupported versions, invalid data and bounded logging.
+
+The Windows interface was inspected at 1040×750 and 760×630 at 100% scaling in empty and populated states. Six synthetic files were added with the native picker. Moving the second item up changed the on-screen order. The package list scrolled separately at each width. No console connection or real installation was initiated.
 
 ## v0.1.2 results on 2026-12-12
 
@@ -47,7 +55,7 @@ Windows x64 GNU debug and optimized builds succeeded. All 15 tests passed under 
 
 ## Remaining manual validation
 
-- On Windows with a trusted share, test native dialog and drag/drop selection of a lawful package from local and UNC storage. Confirm invalid files clear the selection. Disconnect storage during reading and verify error handling. No real SMB share was exercised in the automated suite.
+- On Windows with a trusted share, test native dialog and drag/drop selection of a lawful package from local and UNC storage. Check duplicate drops, drag reordering, scan selection and cancellation, and confirm invalid candidates cannot be added. Disconnect storage during reading and verify error handling. No real SMB share was exercised in the automated suite.
 - Check keyboard navigation, resizing, high DPI, WebView2 availability and operation under standard user permissions on a clean machine.
-- Only with explicit authorization for the specific console and installation, validate each receiver version, status method, callback connectivity, completion semantics, cancellation and reconnect behavior. Record redacted protocol differences.
+- Only with explicit authorization for the specific console and installation, validate each receiver version, status method, callback connectivity, completion semantics, cancellation and reconnect behavior. Use two independent packages, verify no second submission until confirmation, and check late callbacks after 100%. Record redacted protocol differences.
 - Measure CPU, memory and network throughput before making performance comparisons. The sparse test checks offsets and response correctness, not sustained speed.

@@ -1,10 +1,12 @@
 //! One selected package, one LAN receiver, one short-lived HTTP listener.
 mod diagnostics;
 mod package;
+pub mod queue;
 mod rpi;
+pub mod scan;
 mod server;
 mod transfer;
-pub use package::{Metadata, Package};
+pub use package::{Metadata, Package, PackageRef, check_path};
 pub use rpi::{Detection, Profile, Receiver, RpiCode};
 pub use transfer::{Report, Stage, run};
 
@@ -21,6 +23,10 @@ pub enum Fault {
     FileType,
     FileAccess,
     Header,
+    Changed,
+    Limit,
+    DrainTimeout,
+    Settings,
     Bind,
     Network,
     Timeout,

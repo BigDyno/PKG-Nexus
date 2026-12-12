@@ -1,10 +1,14 @@
 #![windows_subsystem = "windows"]
 
 use nexus_engine::{
-    Adapter, Detection, Fault, Metadata, Package, Profile, Receiver, Report, Result, Stage,
-    interfaces, run,
+    Adapter, Detection, Fault, Profile, Receiver, Report, Result, Stage, interfaces,
+    queue::{Edit, Queue, Row},
+    run,
+    scan::{self, Candidate, Counts},
 };
+mod settings;
 use serde::{Deserialize, Serialize};
+use settings::Saved;
 use std::{
     collections::VecDeque,
     fs::{self, OpenOptions},
@@ -29,11 +33,16 @@ struct Entry {
 
 #[derive(Default)]
 struct Model {
-    selected: Option<Package>,
-    selection: u32,
-    choosing: bool,
+    queue: Queue,
+    config: Option<Settings>,
+    prefs: Saved,
+    prefs_path: Option<PathBuf>,
+    scan: Option<Arc<AtomicBool>>,
+    scan_id: u64,
+    counts: Counts,
+    results: Vec<Candidate>,
     testing: bool,
-    active: bool,
+    confirming: bool,
     cancel: Option<oneshot::Sender<()>>,
     report: Option<Report>,
     entries: VecDeque<Entry>,
@@ -144,50 +153,14 @@ impl Model {
     }
 }
 
-#[derive(Serialize)]
-struct View {
-    package: Option<Metadata>,
-    selection: u32,
-    choosing: bool,
-    active: bool,
-    dragging: bool,
-    report: Option<Report>,
-    entries: VecDeque<Entry>,
-    logging: bool,
-    protocol_available: bool,
-}
-
-#[tauri::command]
-fn snapshot(state: State<Shared>) -> View {
-    let s = state.lock().unwrap();
-    View {
-        package: s.selected.as_ref().map(|p| p.metadata().clone()),
-        selection: s.selection,
-        choosing: s.choosing,
-        active: s.active,
-        dragging: s.dragging,
-        report: s.report,
-        entries: s.entries.clone(),
-        logging: s.log.is_some(),
-        protocol_available: s
-            .protocol
-            .as_ref()
-            .is_some_and(|log| !log.failed.load(Ordering::Relaxed)),
-    }
-}
-
-#[tauri::command]
-fn adapters() -> Result<Vec<Adapter>> {
-    interfaces()
-}
-
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize, Clone)]
 struct Settings {
     local: String,
     ip: String,
     port: u16,
     profile: Profile,
-    #[serde(default)]
+    recursive: bool,
+    #[serde(default, skip_serializing)]
     diagnostics: bool,
 }
 impl Settings {
@@ -211,7 +184,7 @@ impl Settings {
 async fn test_connection(state: State<'_, Shared>, settings: Settings) -> Result<Detection> {
     let log = {
         let mut s = state.lock().unwrap();
-        if s.active || s.testing {
+        if s.queue.active.is_some() || s.queue.paused || s.testing {
             return Err(Fault::Busy);
         }
         s.testing = true;
@@ -228,110 +201,288 @@ async fn test_connection(state: State<'_, Shared>, settings: Settings) -> Result
     result
 }
 
-enum Input {
-    Dialog,
-    Drop(Vec<PathBuf>),
+impl Model {
+    fn save(&mut self) {
+        if self
+            .prefs_path
+            .as_ref()
+            .is_none_or(|path| self.prefs.write(path).is_err())
+        {
+            self.record("SettingsFailed", Some(Fault::Settings));
+        }
+    }
+    fn insert(&mut self, files: Vec<nexus_engine::PackageRef>) -> Result<()> {
+        let count = files.len();
+        let added = self.queue.append(files)?;
+        self.counts.duplicates += count - added;
+        if added != 0 {
+            self.record("Added", None);
+        }
+        Ok(())
+    }
+    fn publish(&mut self, report: Report) {
+        if self
+            .report
+            .is_none_or(|prev| prev.stage != report.stage || prev.fault != report.fault)
+        {
+            self.record(&format!("{:?}", report.stage), report.fault);
+        }
+        self.report = Some(report);
+        self.queue.update(report);
+        if self.queue.active.is_none() {
+            self.log_callback_summary(&report);
+            self.cancel = None;
+            if !self.queue.paused {
+                self.config = None;
+            }
+        }
+    }
 }
 
-fn select_file(shared: Shared, input: Input) -> Result<()> {
-    {
+#[derive(Serialize)]
+struct View {
+    revision: u64,
+    rows: Option<Vec<Row>>,
+    active: Option<u64>,
+    blocked: Option<u64>,
+    paused: bool,
+    stopping: bool,
+    scanning: bool,
+    scan_id: u64,
+    results: usize,
+    counts: Counts,
+    dragging: bool,
+    report: Option<Report>,
+    entries: VecDeque<Entry>,
+    logging: bool,
+    protocol_available: bool,
+}
+
+#[tauri::command]
+fn snapshot(state: State<Shared>, revision: Option<u64>) -> View {
+    let s = state.lock().unwrap();
+    let q = &s.queue;
+    View {
+        revision: q.revision,
+        rows: (revision != Some(q.revision)).then(|| q.rows()),
+        active: q.active,
+        blocked: q.blocked,
+        paused: q.paused,
+        stopping: q.stopping,
+        scanning: s.scan.is_some(),
+        scan_id: s.scan_id,
+        results: s.results.len(),
+        counts: s.counts,
+        dragging: s.dragging,
+        report: s.report,
+        entries: s.entries.clone(),
+        logging: s.log.is_some(),
+        protocol_available: s
+            .protocol
+            .as_ref()
+            .is_some_and(|log| !log.failed.load(Ordering::Relaxed)),
+    }
+}
+
+#[tauri::command]
+fn preferences(state: State<Shared>) -> Settings {
+    state.lock().unwrap().prefs.settings.clone()
+}
+#[tauri::command]
+fn save_settings(state: State<Shared>, settings: Settings) {
+    let mut s = state.lock().unwrap();
+    s.prefs.update(settings);
+    s.save();
+}
+#[tauri::command]
+fn adapters() -> Result<Vec<Adapter>> {
+    interfaces()
+}
+
+enum Input {
+    Files,
+    Folder,
+    Drop(Vec<PathBuf>),
+}
+fn select(shared: Shared, input: Input) -> Result<()> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (folder, recursive) = {
         let mut s = shared.lock().unwrap();
         s.dragging = false;
-        if s.active || s.choosing {
+        if s.scan.is_some() || !s.results.is_empty() {
             return Err(Fault::Busy);
         }
-        s.choosing = true;
-    }
+        s.scan = Some(cancel.clone());
+        s.scan_id += 1;
+        s.counts = Counts::default();
+        (s.prefs.folder.clone(), s.prefs.settings.recursive)
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let path = match input {
-            Input::Dialog => rfd::FileDialog::new()
-                .add_filter("PS4 package", &["pkg"])
-                .pick_file()
-                .map(Ok),
-            Input::Drop(mut paths) => Some(if paths.len() == 1 {
-                Ok(paths.remove(0))
-            } else {
-                Err(Fault::FileType)
-            }),
+        let paths = match input {
+            Input::Files => rfd::FileDialog::new()
+                .add_filter("PS4 packages", &["pkg"])
+                .pick_files(),
+            Input::Folder => {
+                let dialog = rfd::FileDialog::new();
+                let dialog = if let Some(p) = folder {
+                    dialog.set_directory(p)
+                } else {
+                    dialog
+                };
+                dialog.pick_folder().map(|p| vec![p])
+            }
+            Input::Drop(paths) => Some(paths),
         };
-        let selected = path.map(|p| p.and_then(|path| Package::open(&path)));
+        let mut last = std::time::Instant::now();
+        let out = scan::discover(paths.unwrap_or_default(), recursive, |counts| {
+            if last.elapsed().as_millis() >= 120 {
+                shared.lock().unwrap().counts = counts;
+                last = std::time::Instant::now();
+            }
+            cancel.load(Ordering::Relaxed)
+        });
         let mut s = shared.lock().unwrap();
-        s.choosing = false;
-        if let Some(result) = selected {
-            s.selection = s.selection.wrapping_add(1);
-            s.report = None;
-            s.selected = match result {
-                Ok(pkg) => {
-                    s.record("Selected", None);
-                    Some(pkg)
-                }
-                Err(e) => {
-                    s.record("SelectionFailed", Some(e));
-                    None
-                }
+        s.scan = None;
+        s.counts = out.counts;
+        if let Some(folder) = out.folder {
+            s.prefs.folder = Some(folder);
+            s.save();
+        }
+        if cancel.load(Ordering::Relaxed) || out.counts.cancelled {
+            s.counts.cancelled = true;
+            s.record("ScanCancelled", None);
+            return;
+        }
+        s.results = out.results;
+        if let Err(e) = s.insert(out.direct) {
+            s.record("SelectionFailed", Some(e));
+        }
+        if out.counts.visited > 0 {
+            s.record("Checked", None);
+        }
+    });
+    Ok(())
+}
+#[tauri::command]
+fn choose(state: State<Shared>, folder: bool) -> Result<()> {
+    select(
+        state.inner().clone(),
+        if folder { Input::Folder } else { Input::Files },
+    )
+}
+#[tauri::command]
+fn cancel_scan(state: State<Shared>) {
+    if let Some(flag) = &state.lock().unwrap().scan {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
+type Preview = (String, Option<Fault>, Option<nexus_engine::Metadata>);
+#[tauri::command]
+fn results(state: State<Shared>, id: u64) -> Result<Vec<Preview>> {
+    let s = state.lock().unwrap();
+    if s.scan_id != id {
+        return Err(Fault::Busy);
+    }
+    Ok(s.results
+        .iter()
+        .map(|r| {
+            (
+                r.name.clone(),
+                r.fault,
+                r.file.as_ref().map(|f| f.metadata().clone()),
+            )
+        })
+        .collect())
+}
+#[tauri::command]
+fn include(state: State<Shared>, id: u64, indices: Vec<usize>) -> Result<()> {
+    let mut s = state.lock().unwrap();
+    if s.scan_id != id || s.scan.is_some() || indices.len() > scan::LIMIT {
+        return Err(Fault::Busy);
+    }
+    let files = indices
+        .into_iter()
+        .map(|idx| {
+            s.results
+                .get(idx)
+                .and_then(|r| r.file.clone())
+                .ok_or(Fault::NoPackage)
+        })
+        .collect::<Result<_>>()?;
+    s.insert(files)?;
+    s.results.clear();
+    Ok(())
+}
+
+#[tauri::command]
+fn edit(state: State<Shared>, op: Edit) -> Result<()> {
+    let mut s = state.lock().unwrap();
+    let previous = s.queue.blocked;
+    s.queue.edit(op)?;
+    if previous.is_some() && s.queue.blocked.is_none() {
+        s.report = None;
+    }
+    if !s.queue.paused && s.queue.active.is_none() {
+        s.config = None;
+    }
+    if s.queue.is_empty() {
+        s.report = None;
+    }
+    s.record("QueueUpdated", None);
+    Ok(())
+}
+
+#[tauri::command]
+fn start(state: State<Shared>, settings: Settings, revision: u64, confirm: bool) -> Result<()> {
+    let shared = state.inner().clone();
+    let (sender, cancel) = oneshot::channel();
+    let (receiver, file) = {
+        let mut s = shared.lock().unwrap();
+        if s.testing || s.confirming {
+            return Err(Fault::Busy);
+        }
+        let config = if confirm {
+            s.config.clone().ok_or(Fault::Busy)?
+        } else {
+            settings
+        };
+        let receiver = config.receiver(s.protocol.clone())?;
+        let file = s.queue.begin(revision, confirm)?;
+        s.config = Some(config);
+        s.cancel = Some(sender);
+        s.report = None;
+        s.record("Revalidating", None);
+        (receiver, file)
+    };
+    tauri::async_runtime::spawn(async move {
+        let opened = tokio::task::spawn_blocking(move || file.reopen())
+            .await
+            .unwrap_or(Err(Fault::Internal));
+        match opened {
+            Err(fault) => shared.lock().unwrap().publish(Report {
+                stage: Stage::Failed,
+                fault: Some(fault),
+                ..Report::default()
+            }),
+            Ok(package) => {
+                run(receiver, package, cancel, move |r| {
+                    shared.lock().unwrap().publish(r)
+                })
+                .await
             }
         }
     });
     Ok(())
 }
-
 #[tauri::command]
-fn choose(state: State<Shared>) -> Result<()> {
-    select_file(state.inner().clone(), Input::Dialog)
-}
-
-#[tauri::command]
-fn clear_package(state: State<Shared>) -> Result<()> {
+fn stop_after(state: State<Shared>) {
     let mut s = state.lock().unwrap();
-    if s.active || s.choosing {
-        return Err(Fault::Busy);
+    s.queue.stop_after();
+    if s.queue.active.is_none() {
+        s.config = None;
     }
-    s.selected = None;
-    s.report = None;
-    s.selection = s.selection.wrapping_add(1);
-    s.record("Cleared", None);
-    Ok(())
+    s.record("QueueStopped", None);
 }
-
-#[tauri::command]
-fn install(state: State<Shared>, settings: Settings, selection: u32) -> Result<()> {
-    let shared = state.inner().clone();
-    let (sender, cancel) = oneshot::channel();
-    let (receiver, package) = {
-        let mut s = shared.lock().unwrap();
-        if s.active || s.choosing || s.testing {
-            return Err(Fault::Busy);
-        }
-        if selection != s.selection {
-            return Err(Fault::NoPackage);
-        }
-        let package = s.selected.clone().ok_or(Fault::NoPackage)?;
-        let receiver = settings.receiver(s.protocol.clone())?;
-        s.active = true;
-        s.cancel = Some(sender);
-        s.report = None;
-        (receiver, package)
-    };
-    tauri::async_runtime::spawn(run(receiver, package, cancel, move |report| {
-        let mut s = shared.lock().unwrap();
-        if s.report
-            .is_none_or(|prev| prev.stage != report.stage || prev.fault != report.fault)
-        {
-            s.record(&format!("{:?}", report.stage), report.fault);
-        }
-        s.report = Some(report);
-        if matches!(
-            report.stage,
-            Stage::Failed | Stage::Stopped | Stage::ReportedComplete
-        ) {
-            s.log_callback_summary(&report);
-            s.active = false;
-            s.cancel = None;
-        }
-    }));
-    Ok(())
-}
-
 #[tauri::command]
 fn cancel(state: State<Shared>) {
     if let Some(tx) = state.lock().unwrap().cancel.take() {
@@ -346,7 +497,10 @@ fn main() {
                 fs::create_dir_all(&dir).ok()?;
                 Some(dir.join("diagnostic.log"))
             });
+            let prefs_path=log.as_ref().map(|p|p.with_file_name("settings.json"));
+            let prefs=prefs_path.as_deref().and_then(Saved::load).unwrap_or_default();
             let mut s = Model {
+                prefs_path,prefs,
                 protocol: log
                     .as_ref()
                     .and_then(|path| ProtocolLog::new(path.with_file_name("protocol.log"))),
@@ -358,11 +512,29 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested{api,..}=event{
+                let shared=window.state::<Shared>().inner().clone();
+                let mut s=shared.lock().unwrap();
+                if s.queue.active.is_some()||s.queue.paused||s.confirming{
+                    api.prevent_close();
+                    if s.confirming{return;}
+                    s.confirming=true;
+                    drop(s);
+                    let window=window.clone();
+                    tauri::async_runtime::spawn_blocking(move||{
+                        let answer=rfd::MessageDialog::new().set_parent(&window).set_title("Close PKG Nexus?")
+                            .set_description("Closing stops package sharing and may interrupt the console’s download. The queue will be lost. Close anyway?")
+                            .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show();
+                        if answer==rfd::MessageDialogResult::Yes{let _=window.destroy();}
+                        shared.lock().unwrap().confirming=false;
+                    });
+                }
+            }
             if let WindowEvent::DragDrop(drag) = event {
                 let state = window.state::<Shared>();
                 match drag {
                     DragDropEvent::Drop { paths, .. } => {
-                        let _ = select_file(state.inner().clone(), Input::Drop(paths.clone()));
+                        let _ = select(state.inner().clone(), Input::Drop(paths.clone()));
                     }
                     DragDropEvent::Enter { .. } => state.lock().unwrap().dragging = true,
                     DragDropEvent::Leave => state.lock().unwrap().dragging = false,
@@ -375,8 +547,7 @@ fn main() {
             adapters,
             test_connection,
             choose,
-            clear_package,
-            install,
+            cancel_scan, preferences, save_settings, results, include, edit, start, stop_after,
             cancel
         ])
         .run(tauri::generate_context!())

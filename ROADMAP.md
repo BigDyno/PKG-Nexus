@@ -1,11 +1,15 @@
 # Roadmap
 
-## Validate v0.1.2
+## v0.2.0
 
-1. Validate the portable build under a standard Windows account on a clean machine, including SMB reads and firewall behavior.
-2. With explicit authorization, confirm the compatibility matrix against rawblue33 3.53 and 3.58 and one classic receiver. Record field names and stop, retry and completion semantics without logging user data.
-3. Measure large-file transfers from SSD and network storage, including interruptions, concurrent reads, CPU, memory and sustained throughput. Fix correctness and reliability issues before tuning.
+Keep PKG Nexus a compact Windows LAN sender. The session queue, on-demand folder scans, local preferences and one-at-a-time transfers are the current scope. The v0.1.2 physical V3.58 transfer established a single-package baseline.
 
-## Deferred
+## Next validation
 
-Persistent SQLite library and queue management, crash recovery across restarts and a broader interface redesign are outside this release. Revisit them only after the single-transfer engine has been validated.
+1. With specific authorization, test two independent packages on V3.58. Record late requests, console download status, installation status and the manual transition. Retain manual confirmation until a documented receiver signal reliably establishes safe advancement.
+2. Test standard-user portable operation on a clean PC, high DPI, removable drives, trusted SMB shares, offline storage and hardware cancellation and recovery.
+3. Check rawblue33 V3.53 and classic flatZ separately. Confirm progress fields, stop semantics and application behavior after a stalled transfer. Measure sustained throughput and resource use before tuning.
+
+## Outside the product scope
+
+No permanent library, database, background rescans, artwork service, package grouping, parallel installations, advanced scheduling, payload delivery, multiple consoles or cloud synchronization. Queue recovery across restarts remains out of scope.

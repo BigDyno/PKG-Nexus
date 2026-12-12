@@ -74,6 +74,7 @@ pub(crate) struct Server {
     pub url: String,
     bytes: Arc<AtomicU64>,
     task: JoinHandle<()>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     read_failed: Arc<AtomicBool>,
     connections: Arc<AtomicU64>,
     requests: Arc<RequestCounts>,
@@ -84,6 +85,22 @@ impl Drop for Server {
     }
 }
 impl Server {
+    // Allow a short final callback window, then stop accepting and finish
+    // existing responses. A stalled connection can never hold the queue open.
+    pub async fn drain(&mut self) -> Result<()> {
+        time::sleep(Duration::from_secs(1)).await;
+        self.shutdown
+            .take()
+            .unwrap()
+            .send(())
+            .map_err(|_| Fault::Bind)?;
+        match time::timeout(Duration::from_secs(4), &mut self.task).await {
+            Err(_) => Err(Fault::DrainTimeout),
+            Ok(Err(_)) => Err(Fault::Bind),
+            Ok(Ok(())) if self.read_failed.load(Ordering::Relaxed) => Err(Fault::FileAccess),
+            Ok(Ok(())) => Ok(()),
+        }
+    }
     pub fn connections(&self) -> u64 {
         self.connections.load(Ordering::Relaxed)
     }
@@ -134,10 +151,17 @@ impl Server {
         let requests = Arc::new(RequestCounts::default());
         let request_count = requests.clone();
         trace.emit(|| "package listening".into());
+        let (shutdown, mut closing) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             let mut clients = JoinSet::new();
             loop {
                 let accepted = tokio::select! {
+                    biased;
+                    _ = &mut closing => {
+                        drop(listener);
+                        while clients.join_next().await.is_some(){}
+                        return
+                    },
                     _ = clients.join_next(), if !clients.is_empty() => continue,
                     accepted = listener.accept() => accepted,
                 };
@@ -206,6 +230,7 @@ impl Server {
             }
         });
         Ok(Self {
+            shutdown: Some(shutdown),
             connections,
             requests,
             url,

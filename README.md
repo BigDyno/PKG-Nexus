@@ -1,14 +1,16 @@
-# PKG Nexus v0.1.2
+# PKG Nexus v0.2.0
 
-A Windows x64 LAN sender for a single legally owned PS4 package or homebrew file. A compatible Remote Package Installer (RPI) must already be running on the console. This build has been tested with a loopback mock. Physical console compatibility is unverified.
+A Windows x64 LAN sender for legally owned, single-file PS4 packages and homebrew. A compatible Remote Package Installer (RPI) must already be running on the console. The v0.1.2 baseline completed a physical transfer with rawblue33 V3.58. The v0.2.0 queue has been tested with synthetic files and mock receivers.
 
 ## Run
 
-1. Extract the entire `artifacts/PKG-Nexus-v0.1.2-windows-x64.zip` into a writable user folder. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Windows 10/11 x64 with the Evergreen WebView2 Runtime is the intended environment. The ZIP is unsigned.
+1. Extract the entire `artifacts/PKG-Nexus-v0.2.0-windows-x64.zip` into a writable user folder. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Windows 10/11 x64 with the Evergreen WebView2 Runtime is the intended environment. The ZIP is unsigned.
 2. Start `pkg-nexus.exe` as a normal user. Choose the PC interface that shares a trusted private IPv4 subnet with the PS4.
 3. Select rawblue33 (default 12801) or Classic (default 12800), enter the PS4 IP, and use the actual port shown by the receiver. Click **Test connection**. This performs a read-only lookup. A successful probe establishes API compatibility for that call only.
-4. Drop one complete `.pkg` into the window or use **Browse files**. Accessible UNC shares work through the current Windows account. Use only trusted LAN storage. Check the filename, size and content ID.
-5. **Install on PS4** starts sharing and submits a real task. Keep the app, PC, receiver and storage online. **Cancel transfer** revokes sharing and asks RPI to stop a known task. Check the console for the final result. **Clear** releases the selected file.
+4. Choose **Add files** or drop files to append them. **Scan folder** and dropped folders open a results list. Set **Recursive** first if needed. Review the matches, select the packages and choose **Add selected**. Scans run only on request. The queue shows filename, size, header validation, content ID and a title ID when recognizable.
+5. Drag a row by its grip or use the arrow buttons. Select rows to remove them. **Start queue** submits a real task for the first pending package. Check the destination first. Only one item can transfer at a time.
+6. Keep the app, PC, receiver and storage online. At 100%, let the server finish outstanding requests. Check Downloads on the PS4 and verify it has finished using this package before choosing **Confirm & continue**. No supported profile confirms successful installation. **Stop after current** returns to idle after this item. Starting again is an explicit action.
+7. **Cancel transfer** revokes sharing and requests a stop for the known current task. On a failure, cancellation or uncertain outcome, inspect Downloads first. **Skip package** excludes that entry. **Retry package** puts it first for a new Start. Remove and re-add changed files. Existing console tasks are never removed automatically.
 
 The server binds a temporary TCP port on the selected interface. A successful control connection does not prove the PS4 can fetch the file. If it cannot connect back, check client isolation and private firewall policy. Keep Windows Firewall enabled. The application creates no rules.
 
@@ -16,9 +18,9 @@ The server binds a temporary TCP port on the selected interface. A successful co
 
 For a diagnostic run, enable **Protocol log** beside **Activity** before testing or submitting. It starts off each time you launch the app. The [diagnostic guide](DIAGNOSTICS.md) explains how to read `%LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log`. Error codes, task ID and package connection status are also available in the UI with tracing off.
 
-The bar, received bytes and ETA reflect RPI data. A dash indicates unavailable data. During retries, the bar retains the last report. **PC bytes served** counts HTTP body bytes produced, including repeats, probes and buffered bytes. Throughput samples that counter. RPI reporting 100% ends sharing. Verify installation on the PS4.
+The bar, received bytes and ETA reflect RPI data. A dash indicates unavailable data. During retries, the bar retains the last report. **PC bytes served** counts HTTP body bytes produced, including repeats, probes and buffered bytes. Throughput averages that counter over roughly five seconds. Completion describes the receiver's transfer report. Verify installation on the PS4.
 
-A dropped HTTP request can restart with a byte range while the session is active. If the submission result is uncertain, check the PS4 before retrying. Exiting ends local sharing and discards the selection, address and task. It cannot guarantee remote cancellation. Logs are stored at `%LOCALAPPDATA%\local.pkgnexus.desktop\diagnostic.log` when writable.
+A dropped HTTP request can restart with a byte range while the session is active. If the submission result is uncertain, check the PS4 before retrying. Exiting ends local sharing and discards the queue. The app remembers your private console address, receiver, port, PC interface address, last folder and recursion preference in `settings.json` beside the logs. Delete that file while the app is closed to reset. Startup never scans or connects. It cannot guarantee remote cancellation. Logs are stored at `%LOCALAPPDATA%\local.pkgnexus.desktop\diagnostic.log` when writable.
 
 ## Build from source
 
@@ -37,4 +39,4 @@ See [Architecture and compatibility](ARCHITECTURE.md), [Testing](TESTING.md), [S
 
 ## Scope
 
-One console, one package and one active task. IPv4 only. No library, queue, persistent resume, split packages, discovery, public URLs, payloads, installers for the receiver, or background service. Basic header checks cannot establish authenticity, ownership or installability. No performance comparison has been measured.
+One console and one active transfer. Private IPv4 only. Up to 2,048 queued packages. One scan can check 100,000 entries and 4,096 directories for 2,048 candidates. Use smaller folders if the limit is reached. Network shares use the current account. Slow storage can delay cancellation until the current OS operation returns. No library, persistent resume, split packages, discovery, public URLs, payloads, installers for the receiver, or background service. Basic header checks cannot establish authenticity, ownership or installability. No performance comparison has been measured.

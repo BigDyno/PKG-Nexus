@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 · 2026-12-12
+
+- Add a session queue, native multi-selection, file and folder drops, reorder controls, bulk removal and completion cleanup.
+- Add explicit, cancellable folder scans with recursion, result selection, duplicate detection and bounded resource use. Skip links, junctions and other reparse points.
+- Revalidate read-only files before submission and protect the active entry. Stop for errors, uncertain outcomes and operator confirmation between packages.
+- Allow late HTTP callbacks for one second, then drain accepted requests for up to four seconds. Show a rolling rate and prompt before closing an active queue.
+- Remember validated local settings. Startup leaves package storage and the receiver alone.
+
 ## 0.1.2 · 2026-12-12
 
 - Fix a reproducible HTTP 404 when the receiver appends a query to a valid package path. Preserve exact random path authorization, peer restrictions, range semantics and single submission.
