@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 · 2026-12-12
+
+- Introduce Precision Dark, a new SVG mark and native multi-size Windows icon, compact console, grouped settings and collapsible diagnostics.
+- Show optional embedded thumbnails, SFO labels and a subdued active background. Bound reads, image decoding and session storage. Retain the original filename and safety checks.
+- Plot existing PC speed samples for the last minute. Separate active counters, receiver-reported completion, failure and uncertain outcomes.
+- Preserve the v0.2.2 transfer architecture and defer the planned v0.3.0 performance work.
+
 ## 0.2.2 · 2026-12-12
 
 - Clear the Windows taskbar without a numerical value and suppress repeated state updates. Record native dispatch failures without interrupting transfers.

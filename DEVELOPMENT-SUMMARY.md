@@ -1,27 +1,28 @@
-# PKG Nexus v0.2.2 development summary
+# PKG Nexus v0.4.0 · Precision Dark
 
-12 December 2026 · Windows x64 · local checkpoint `86a2a8a` preserves v0.2.1.
+12 December 2026 · Windows x64 · local v0.2.2 checkpoint `d58d548`. The existing v0.2.2 portable ZIP remains available for rollback. Performance work is deferred.
 
-## Desktop fixes
+## Experience
 
-Every idle snapshot previously sent a clear followed by a progress value. Windows could reactivate the indicator each time. The desktop now sends an explicit no-value clear once and uses determinate whole percentages only during an active transfer. It caches the attempted state and records Tauri dispatch errors without stopping transfers. Errors internal to Explorer may be invisible to the application.
+An original folded N connects the window icon, header and package fallback. The console expands inline. A settings dialog groups preferences and gives access to the local diagnostic folder. The queue keeps compact thumbnails, friendly titles, original filenames, category and version, selection and reorder controls. Progress, speed, estimated time and byte counters share the active panel. A bounded 60-second SVG trace uses existing PC speed reports. Completion shows aggregate transfer results. No installation claim is inferred.
 
-The connection label previously depended entirely on the manual Test connection result. The desktop now records successful receiver preflight as well. The panel shows the time of verification for the matching destination, without continuous network polling.
+## Engineering scope
 
-## Physical baseline
+The RPI client, server, transfer controller, package validation, scanner and diagnostics implementations are byte-identical to the checkpoint. The only queue change is a read-only ID lookup for an existing reference. The engine exports the new preview module. The desktop adds a single-worker preview command and fixed log-folder action. CSP and Tauri permissions remain unchanged. Previews are independent of the transfer decision.
 
-The operator's v0.2.1 physical V3.58 test advanced automatically through two packages totaling 11.87 GiB. The reported average was 59.77 MiB/s over 3 minutes 23 seconds. Both sessions reported completion without faults. The server recorded 776 package requests and zero HTTP 404s.
+The png and base64 crates were already locked and are now direct dependencies to decode bounded images, re-encode pixels and send local data URLs. No new dependency versions, UI framework, chart package, service, telemetry or database were introduced. See [Embedded metadata](EMBEDDED-METADATA.md) and [Security](SECURITY.md).
 
-During transfer the receiver reported `bits=522`. At 100%, two consecutive replies showed `bits=526`, `error=0` and matching received and total byte counts. The difference is bit mask `0x04`. This is a candidate completion flag. One run cannot establish its meaning, installation success or when URL access ends. The field remains diagnostic only. Neither progression mode uses it.
+## Verification and limitations
 
-## Validation and limits
+All 70 distinct tests passed, including a separate native Windows taskbar test. Both build profiles and both dependency advisory checks passed. See [Testing](TESTING.md) for the visual matrix, synthetic fixtures, scaling overrides and unavailable file symlink privilege.
 
-See [Testing](TESTING.md) and TEST-RESULTS.txt for automated results. The native Windows smoke test accepted four updates, ending with a single clear. Explorer rendering during a real transfer still needs a visual check. The Windows file symlink privilege was unavailable. The junction test ran. No new dependency, transfer engine edit or progression policy change was made. No physical receiver was contacted during development. The portable build remains unsigned and requires WebView2.
+No physical receiver or real installation was used. Artwork testing used synthetic packages. Only supported plaintext entries are read. Missing, unsupported or malformed previews fall back locally. Storage calls can stall on unavailable UNC shares and preview eviction can cause a later targeted read. Large queues and moving between physical monitors need further hardware validation. The unsigned build requires WebView2.
 
-With explicit authorization, repeat the two-package run while observing the taskbar and verification time. Check idle behavior after cancellation, failure and manual pause. Compare sanitized bits across those states and completed tasks, including any late HTTP callbacks, before interpreting the flag.
+With explicit authorization, test a known package with readable artwork alongside a package without previews on V3.58. Compare manual and experimental automatic progression, PC and receiver metrics, the taskbar, notifications, cancellation and late callbacks. Verify actual installation separately on the console.
 
 ## Local artifacts
 
-- `artifacts/PKG-Nexus-v0.2.2-windows-x64.zip` contains the portable executable, loader, licenses and documentation.
-- `artifacts/PKG-Nexus-v0.2.2-source.zip` contains the working source, tests, manifests, lockfiles, scripts and documentation.
-- Each ZIP has a SHA-256 sidecar and an internal SHA256SUMS.txt. No repository or release was published.
+- `artifacts/PKG-Nexus-v0.4.0-windows-x64.zip` contains the portable executable, loader, licenses and documentation.
+- `artifacts/PKG-Nexus-v0.4.0-source.zip` contains the working source, tests, manifests, lockfiles, scripts and documentation.
+- Separate branding and screenshot ZIPs contain the review assets.
+- Each application ZIP has a SHA-256 sidecar and an internal SHA256SUMS.txt. No repository or release was published.

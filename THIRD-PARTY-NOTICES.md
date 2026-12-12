@@ -9,3 +9,9 @@ Original PKG Nexus source is under the MIT license in LICENSE. The five projects
 - WebView2Loader.dll x64 is copyright Microsoft Corporation. The copy supplied by webview2-com-sys 0.39.1 matches the [Microsoft.Web.WebView2 1.0.3800.47 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47) by SHA-256. The SDK LICENSE and NOTICE files are preserved in licenses/ and included as WebView2-LICENSE.txt and WebView2-NOTICE.txt in the ZIP. The [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) is a separate system prerequisite.
 
 PS4 and PlayStation are used to identify compatibility. This project is independent of Sony Interactive Entertainment.
+
+## v0.4.0 references and branding
+
+[Loopayeh/pkg-viewer](https://github.com/Loopayeh/pkg-viewer) and [Loopayeh/pkg-sender](https://github.com/Loopayeh/pkg-sender) list MIT. [LibOrbisPkg](https://github.com/maxton/LibOrbisPkg) lists LGPL-3.0. [FlowPKG](https://github.com/Ziad-Yousfi/FlowPKG) describes MIT in its README. They were consulted for format and workflow evidence only. No source, images or assets were imported. The Nexus SVG, package illustration and synthetic QA graphics were created for this project.
+
+The preview reader uses png 0.18.1 for decoding and re-encoding and base64 0.23.1 for local PNG data URLs. Both already existed in Cargo.lock and now have direct dependency declarations. Their notices are included in the generated dependency report.

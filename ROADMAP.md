@@ -1,5 +1,9 @@
 # Roadmap
 
+## v0.4.0 · Precision Dark
+
+Preserve v0.2.2 transfer behavior. Validate embedded artwork and UI scaling on real hardware. The v0.3.0 performance milestone is deferred.
+
 ## v0.2.1
 
 Keep PKG Nexus a compact Windows LAN sender. The session queue, on-demand folder scans, local preferences and one-at-a-time transfers are the current scope. The v0.1.2 physical V3.58 transfer established a single-package baseline.

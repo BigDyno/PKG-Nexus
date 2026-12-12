@@ -85,6 +85,10 @@ impl Queue {
             && r.advance
             && r.fault.is_none()
     }
+    /// Resolve only an existing, user-authorized queue entry for optional display.
+    pub fn preview_source(&self, id: u64) -> Option<PackageRef> {
+        Some(self.items.get(self.index(id).ok()?)?.file.clone())
+    }
     pub fn rows(&self) -> Vec<Row> {
         self.items.iter().map(|i| i.row.clone()).collect()
     }

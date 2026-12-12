@@ -1,6 +1,7 @@
 //! One selected package, one LAN receiver, one short-lived HTTP listener.
 mod diagnostics;
 mod package;
+pub mod preview;
 pub mod queue;
 mod rpi;
 pub mod scan;

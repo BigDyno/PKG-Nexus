@@ -8,6 +8,12 @@
 - `ui` uses React and TypeScript embedded by Tauri 2. Pointer capture on the row grip keeps reordering separate from native file drops. Buttons offer keyboard reordering. The webview has no filesystem, HTTP, shell or opener plugin.
 - `engine/src/server.rs` uses Axum with a Hyper HTTP/1 accept loop so admission checks precede HTTP parsing. Each accepted connection has bounded headers, a watchdog and one response. Disk reads use explicit 64-bit offsets on the selected handle, one block at a time, under backpressure. The 12-slot read semaphore also covers reads still completing after cancellation. There is no rate limiter.
 
+## Precision Dark in v0.4.0
+
+See [Design system](DESIGN-SYSTEM.md) and [Embedded metadata](EMBEDDED-METADATA.md). The new preview module is exported from lib.rs. The only queue change is a read-only accessor returning a cloned file reference for an existing ID. It neither reserves nor changes the row. Desktop artwork requests use a single worker outside snapshot and serving paths. The log folder command opens only the app's fixed local directory.
+
+Compared with d58d548, package validation, scanning, RPI, HTTP, diagnostics and transfer modules are unchanged. The queue policy is unchanged. The frontend retains bounded speed samples from existing reports and discards graph state on item change. No additional telemetry or network traffic is needed.
+
 ## Discovery and identity
 
 Native multi-selection and file drops append directly. Only a folder dialog or explicit folder drop starts directory discovery. Folder matches enter a review list. Malformed files cannot be selected. A scan ID prevents adding stale results. Case-insensitive normalized path keys reject duplicates. Different hard-link paths remain distinct.
@@ -68,7 +74,7 @@ The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/m
 
 ## File and request contract
 
-Validate a single regular .pkg with the PS4 magic, big-endian entry count at 0x10, table offset at 0x18, bounded table extent, content ID at 0x40 and package size at 0x430 matching disk length. There is no SFO, icon or executable parsing. Strict checks may exclude unconventional homebrew.
+Validate a single regular .pkg with the PS4 magic, big-endian entry count at 0x10, table offset at 0x18, bounded table extent, content ID at 0x40 and package size at 0x430 matching disk length. Required validation does not parse SFO, artwork or executables. Strict checks may exclude unconventional homebrew.
 
 GET returns 200 or 206 for a single inclusive, open-ended or suffix byte range. Clamp end offsets at EOF. Invalid, unsatisfiable, repeated or multipart ranges return 416 and the file length. HEAD returns the full representation headers with no body and ignores Range. Without a stored validator, If-Range yields the full representation. Only the exact temporary path is served. Counters record bytes yielded to HTTP, so retransmissions count again and a disconnect may leave buffered bytes unreceived.
 

@@ -1,9 +1,31 @@
-import { useState, useEffect, useRef, memo, useMemo } from "react";
+import { titleOf, phase, resetsCheck, toggle } from "./presentation";
+import { PackageLabel, Thumb, useHero } from "./artwork";
+import { Parcel, Trace } from "./visuals";
+import mark from "../branding/nexus.svg";
+import {
+  useState,
+  useEffect,
+  useRef,
+  memo,
+  createContext,
+  useContext,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
 import { type Fault, describeFault, callbackStatus } from "./diagnostics";
 
+function speed(n: number) {
+  return (n / 1048576).toFixed(2) + " MiB/s";
+}
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <small>{label}</small>
+      <strong>{value}</strong>
+    </div>
+  );
+}
 type Adapter = { ip: string; name: string };
 type Settings = {
   local: string;
@@ -154,6 +176,10 @@ function duration(n: number | null | undefined) {
     .join(":");
 }
 const icons = {
+  settings: "M3 7h5m4 0h9M3 17h9m4 0h5M8 4v6h4V4ZM12 14v6h4v-6Z",
+  down: "m6 9 6 6 6-6",
+  close: "M6 6l12 12M6 18 18 6",
+
   console:
     "M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M8 21h8M12 18v3",
   box: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
@@ -196,11 +222,6 @@ const status: Record<string, string> = {
 function idText(m: Meta) {
   const id = m.content_id.slice(7, 16);
   return (/^[A-Z]{4}[0-9]{5}$/.test(id) ? id + " · " : "") + m.content_id;
-}
-function toggle(prev: Set<number>, id: number) {
-  const next = new Set(prev);
-  if (!next.delete(id)) next.add(id);
-  return next;
 }
 function Results({
   items,
@@ -278,6 +299,17 @@ function Results({
   );
 }
 
+const LivePercent = createContext(0);
+function ActiveProgress({ name }: { name: string }) {
+  const value = useContext(LivePercent);
+  return (
+    <>
+      {" "}
+      · {Math.floor(value)}%
+      <progress aria-label={name} value={value} max="100" />
+    </>
+  );
+}
 const List = memo(function List({
   rows,
   active,
@@ -343,10 +375,7 @@ const List = memo(function List({
               checked={!fixed && selected.has(id)}
               onChange={() => setSelected(toggle(selected, id))}
             />
-            <div className="file">
-              <strong title={meta.name}>{meta.name}</strong>
-              <small title={idText(meta)}>{idText(meta)}</small>
-            </div>
+            <PackageLabel id={id} name={meta.name} content={meta.content_id} />
             <div>
               {bytes(meta.size)}
               <small className={invalid ? "bad" : "ok"}>
@@ -366,19 +395,43 @@ const List = memo(function List({
                         : ""
               }
             >
-              {status[s]} · {Math.floor(percent)}%
+              <span className={"status " + s}>
+                <i />
+                {s === "ReportedComplete" ? "Transferred" : status[s]}
+              </span>{" "}
+              {fixed ? (
+                <ActiveProgress name={meta.name} />
+              ) : (
+                <>· {Math.floor(percent)}%</>
+              )}
               {s === "ReportedComplete" && elapsed_ms > 0 && (
                 <small>
                   {bytes((meta.size * 1000) / elapsed_ms)}/s ·{" "}
                   {duration(Math.round(elapsed_ms / 1000))}
                 </small>
               )}
-              <progress aria-label={meta.name} value={percent} max="100" />
+              {!fixed && (
+                <progress aria-label={meta.name} value={percent} max="100" />
+              )}
             </div>
             <div className="order">
               <span
                 className="handle"
-                title="Drag to reorder"
+                role="button"
+                tabIndex={fixed ? -1 : 0}
+                aria-label={"Reorder " + meta.name + " with up and down arrows"}
+                onKeyDown={(e) => {
+                  const target = rows[i + (e.key === "ArrowUp" ? -1 : 1)];
+                  if (
+                    !fixed &&
+                    target &&
+                    ["ArrowUp", "ArrowDown"].includes(e.key)
+                  ) {
+                    e.preventDefault();
+                    move(id, target.id);
+                  }
+                }}
+                title="Drag or use arrow keys"
                 onPointerDown={(e) => {
                   if (!fixed) e.currentTarget.setPointerCapture(e.pointerId);
                 }}
@@ -431,6 +484,9 @@ const List = memo(function List({
   );
 });
 function App() {
+  const modal = useRef<HTMLDialogElement>(null);
+  const [expanded, expand] = useState(false);
+  const [logs, showLogs] = useState(false);
   const [interfaces, setInterfaces] = useState<Adapter[]>([]);
   const [settings, set] = useState<Settings>({
     local: "",
@@ -458,6 +514,7 @@ function App() {
   const r = view?.report,
     p = r?.progress,
     c = view?.counts;
+  const hero = useHero(active);
   const current = rows.find((x) => x.id === active),
     blocked = rows.find((x) => x.id === view?.blocked);
   const locked = !loaded || !!active || !!view?.paused || testing || busy;
@@ -474,7 +531,7 @@ function App() {
     const next = { ...settings, ...patch };
     set(next);
     alert("");
-    if (!("recursive" in patch || "diagnostics" in patch)) detect(null);
+    if (resetsCheck(patch)) detect(null);
     if (!("diagnostics" in patch))
       void invoke("save_settings", {
         settings: {
@@ -589,6 +646,113 @@ function App() {
         ? "Verified"
         : "Untested";
   const stats = view?.summary;
+  const complete =
+    !!stats && stats.completed > 0 && stats.completed === stats.total;
+  const stateName = phase(
+    !!active,
+    blocked && status[blocked.status],
+    view?.paused,
+    complete,
+  );
+  const warning = view?.entries
+    .slice(0, 3)
+    .find(
+      (e) =>
+        (e.fault && e.fault !== "Cancelled") ||
+        ["TaskbarUnavailable", "Reconnecting"].includes(e.event),
+    );
+  const latest = warning ?? view?.entries[0];
+  const connectionFields = (
+    <div className="fields">
+      <label>
+        PS4 address
+        <input
+          value={settings.ip}
+          spellCheck={false}
+          maxLength={15}
+          placeholder="192.168.1.20"
+          disabled={locked}
+          onChange={(e) => change({ ip: e.target.value.trim() })}
+        />
+      </label>
+      <label>
+        Receiver
+        <select
+          disabled={locked}
+          value={settings.profile}
+          onChange={(e) =>
+            change({
+              profile: e.target.value as Settings["profile"],
+              port: e.target.value === "Classic" ? 12800 : 12801,
+            })
+          }
+        >
+          <option value="Rawblue">rawblue33</option>
+          <option value="Classic">Classic</option>
+        </select>
+      </label>
+      <label>
+        Port
+        <input
+          type="number"
+          min="1"
+          max="65535"
+          value={settings.port || ""}
+          disabled={locked}
+          onChange={(e) => change({ port: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        PC interface
+        <select
+          disabled={locked}
+          value={
+            interfaces.some((a) => a.ip === settings.local)
+              ? settings.local
+              : ""
+          }
+          onChange={(e) => change({ local: e.target.value })}
+        >
+          <option value="">Select adapter</option>
+          {interfaces.map((a, i) => (
+            <option key={i} value={a.ip}>
+              {a.ip} · {a.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        disabled={locked}
+        aria-label="Refresh adapters"
+        onClick={() => {
+          detect(null);
+          refresh();
+        }}
+      >
+        <Icon name="refresh" />
+      </button>
+    </div>
+  );
+  const actions = (
+    <div className="line actions">
+      {" "}
+      <button
+        disabled={busy || view?.scanning}
+        onClick={() => action("choose", { folder: true })}
+      >
+        <Icon name="folder" />
+        Scan folder
+      </button>
+      <button
+        className="accent"
+        disabled={busy || view?.scanning}
+        onClick={() => action("choose", { folder: false })}
+      >
+        <Icon name="plus" />
+        Add files
+      </button>
+    </div>
+  );
   const rate =
     active && r?.elapsed_ms && p?.received
       ? (1000 * p.received) / r.elapsed_ms
@@ -596,29 +760,68 @@ function App() {
         ? (1000 * stats.finished_bytes) / stats.finished_ms
         : 0;
   const pct = p?.percent ?? 0;
-  const display = useMemo(
-    () =>
-      rows.map((row) => (row.id === active ? { ...row, percent: pct } : row)),
-    [rows, active, pct],
-  );
+
   return (
     <main>
       <header>
-        <span className="logo">N</span>
+        <img className="logo" src={mark} alt="" />
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small>v0.2.2</small>
-        <div className="spacer" />
-        <label title="Experimental. Checks transfer bytes twice but cannot confirm installation. Monitor the console.">
-          <input
-            type="checkbox"
-            disabled={locked}
-            checked={settings.automatic}
-            onChange={(e) => change({ automatic: e.target.checked })}
-          />
-          Auto advance (experimental)
-        </label>
+        <small className="version">v0.4.0</small>
+        <span className="spacer" />
+        <span className="lan">
+          <Icon name="shield" />
+          LAN only
+        </span>
+        <button className="set" onClick={() => modal.current?.showModal()}>
+          <Icon name="settings" />
+          Settings
+        </button>
+      </header>
+      <dialog ref={modal} className="settings" aria-label="Settings">
+        <div className="line">
+          <h2>
+            <Icon name="settings" />
+            Settings
+          </h2>
+          <span className="spacer" />
+          <button
+            aria-label="Close settings"
+            onClick={() => modal.current?.close()}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <h3>Console connection</h3>
+        {connectionFields}
+        <h3>Queue</h3>
+        <div className="options">
+          <label title="Experimental. Checks transfer bytes twice but cannot confirm installation. Monitor the console.">
+            <input
+              type="checkbox"
+              disabled={locked}
+              checked={settings.automatic}
+              onChange={(e) => change({ automatic: e.target.checked })}
+            />
+            Auto advance (experimental)
+          </label>
+
+          <small>
+            Off by default. Verify each transfer manually unless you opt in.
+            Automatic progression cannot confirm installation.
+          </small>
+          <label title="Include subfolders in scans and folder drops">
+            <input
+              type="checkbox"
+              disabled={!loaded || view?.scanning}
+              checked={settings.recursive}
+              onChange={(e) => change({ recursive: e.target.checked })}
+            />
+            Include subfolders when scanning
+          </label>
+        </div>
+        <h3>Notifications</h3>
         <label>
           <input
             type="checkbox"
@@ -628,98 +831,79 @@ function App() {
           />
           Notify on finish
         </label>
-        <span className="lan">
-          <Icon name="shield" />
-          LAN only
-        </span>
-      </header>
-      <section className="console">
-        <div className="consolelabel">
-          <b>
-            <Icon name="console" /> Console
-          </b>
+
+        <h3>Diagnostics</h3>
+        <div className="options">
+          <label
+            className="protocol"
+            title="Write sanitized RPI and package request details to %LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log"
+          >
+            <input
+              type="checkbox"
+              checked={settings.diagnostics}
+              disabled={locked || !view?.protocol_available}
+              onChange={(e) => change({ diagnostics: e.target.checked })}
+            />
+            {view && !view.protocol_available
+              ? "Protocol log unavailable"
+              : "Protocol log"}
+          </label>
+          <small>
+            Session only. Logs contain sanitized transfer events and request
+            counts.
+          </small>
+        </div>
+        <div className="line bottom">
+          <button onClick={() => action("show_logs")}>
+            <Icon name="folder" />
+            Open log folder
+          </button>
+          <span className="spacer" />
+          <button className="primary" onClick={() => modal.current?.close()}>
+            Done
+          </button>
+        </div>
+      </dialog>
+      <section className="connection">
+        <div className="line">
+          <button
+            className="disclose"
+            aria-expanded={expanded}
+            onClick={() => expand(!expanded)}
+          >
+            <Icon name="console" />
+            Console
+            <Icon name="down" />
+          </button>
+          <span className="address">
+            {settings.ip ? settings.ip + ":" + settings.port : "No address set"}
+          </span>
+          <small>
+            {settings.profile === "Rawblue" ? "rawblue33" : "Classic"}
+          </small>
+          <span className="spacer" />
           <small
-            title={
-              matches
-                ? "Last successful RPI check" +
-                  (detected?.version ? " · RPI " + detected.version : "")
-                : ""
-            }
             className={matches || detected ? "ok" : ""}
+            title={
+              "Last receiver check only" +
+              (detected?.version ? " · RPI " + detected.version : "")
+            }
           >
             {name}
           </small>
+          {ready ? (
+            <>
+              <button disabled={locked || !ready} onClick={check}>
+                Test connection
+              </button>
+            </>
+          ) : (
+            <button disabled={locked} onClick={() => expand(!expanded)}>
+              {expanded ? "Collapse" : "Configure"}
+            </button>
+          )}
         </div>
-        <label>
-          PS4 address
-          <input
-            value={settings.ip}
-            spellCheck={false}
-            maxLength={15}
-            placeholder="192.168.1.20"
-            disabled={locked}
-            onChange={(e) => change({ ip: e.target.value.trim() })}
-          />
-        </label>
-        <label>
-          Receiver
-          <select
-            disabled={locked}
-            value={settings.profile}
-            onChange={(e) =>
-              change({
-                profile: e.target.value as Settings["profile"],
-                port: e.target.value === "Classic" ? 12800 : 12801,
-              })
-            }
-          >
-            <option value="Rawblue">rawblue33</option>
-            <option value="Classic">Classic</option>
-          </select>
-        </label>
-        <label>
-          Port
-          <input
-            type="number"
-            min="1"
-            max="65535"
-            value={settings.port || ""}
-            disabled={locked}
-            onChange={(e) => change({ port: Number(e.target.value) })}
-          />
-        </label>
-        <label>
-          PC interface
-          <select
-            disabled={locked}
-            value={
-              interfaces.some((a) => a.ip === settings.local)
-                ? settings.local
-                : ""
-            }
-            onChange={(e) => change({ local: e.target.value })}
-          >
-            <option value="">Select adapter</option>
-            {interfaces.map((a, i) => (
-              <option key={i} value={a.ip}>
-                {a.ip} · {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          disabled={locked}
-          aria-label="Refresh adapters"
-          onClick={() => {
-            detect(null);
-            refresh();
-          }}
-        >
-          <Icon name="refresh" />
-        </button>
-        <button disabled={locked || !ready} onClick={check}>
-          Test connection
-        </button>
+        {expanded && connectionFields}
       </section>
       {error && (
         <div role="alert">
@@ -727,41 +911,20 @@ function App() {
           <button onClick={() => alert("")}>Dismiss</button>
         </div>
       )}
+
       <section className={"queue " + (view?.dragging ? "drag" : "")}>
         <div className="line tools">
           <h2>
             <Icon name="box" />
-            Queue
+            Package queue
           </h2>
-          <small>
-            {rows.length} {rows.length === 1 ? "package" : "packages"} ·{" "}
-            {bytes(rows.reduce((sum, x) => sum + x.meta.size, 0))}
-          </small>
+          <span className="count">{rows.length}</span>
+          <small>{bytes(rows.reduce((sum, x) => sum + x.meta.size, 0))}</small>
           <span className="spacer" />
-          <label title="Include subfolders in scans and folder drops">
-            <input
-              type="checkbox"
-              disabled={!loaded || view?.scanning}
-              checked={settings.recursive}
-              onChange={(e) => change({ recursive: e.target.checked })}
-            />
-            Recursive
-          </label>
-          <button
-            disabled={busy || view?.scanning}
-            onClick={() => action("choose", { folder: true })}
-          >
-            <Icon name="folder" />
-            Scan folder
-          </button>
-          <button
-            className="accent"
-            disabled={busy || view?.scanning}
-            onClick={() => action("choose", { folder: false })}
-          >
-            <Icon name="plus" />
-            Add files
-          </button>
+          <small className="mode">
+            {settings.automatic ? "Auto · Experimental" : "Manual confirmation"}
+          </small>
+          {rows.length > 0 && actions}
         </div>
         {stats && rows.length > 0 && (
           <div className="overall">
@@ -787,9 +950,9 @@ function App() {
                   : null,
               )}
             </span>
-            {stats.finished_ms > 0 && (
+            {!complete && stats.finished_ms > 0 && (
               <span>
-                {bytes((1000 * stats.finished_bytes) / stats.finished_ms)}/s ·{" "}
+                {speed((1000 * stats.finished_bytes) / stats.finished_ms)} ·{" "}
                 {duration(Math.round(stats.finished_ms / 1000))}
               </span>
             )}
@@ -820,70 +983,90 @@ function App() {
           </small>
         ) : null}
         {rows.length ? (
-          <List
-            rows={active ? display : rows}
-            active={active}
-            selected={selected}
-            setSelected={select}
-            edit={edit.current}
-          />
+          <LivePercent.Provider value={pct}>
+            <List
+              rows={rows}
+              active={active}
+              selected={selected}
+              setSelected={select}
+              edit={edit.current}
+            />
+          </LivePercent.Provider>
         ) : (
           <div className="drop">
-            <Icon name="folder" />
+            <Parcel />
             <b>Drop PKG files or folders here</b>
-            <small>
-              Add files directly or scan a folder to choose packages.
-            </small>
+            <small>Choose packages or scan a folder to build your queue.</small>
+            {actions}
           </div>
         )}
-        <div className="line batch">
-          <small>
-            {rows.length
-              ? "Drop files or folders to add more"
-              : "Queue is empty"}
-          </small>
-          <div className="spacer" />
-          <button
-            disabled={!picks.length}
-            onClick={() => act({ Remove: picks })}
-          >
-            Remove {picks.length || "selected"}
-          </button>
-          <button
-            disabled={!rows.some((x) => x.status === "ReportedComplete")}
-            onClick={() => act("ClearCompleted")}
-          >
-            Clear completed
-          </button>
-          <button
-            disabled={!!active || !rows.length}
-            onClick={() => act("Clear")}
-          >
-            Clear queue
-          </button>
-        </div>
+        {rows.length > 0 && (
+          <div className="line batch">
+            <small>
+              {rows.length
+                ? "Drop files or folders to add more"
+                : "Queue is empty"}
+            </small>
+            <div className="spacer" />
+            <button
+              disabled={!picks.length}
+              onClick={() => act({ Remove: picks })}
+            >
+              Remove {picks.length || "selected"}
+            </button>
+            <button
+              disabled={!rows.some((x) => x.status === "ReportedComplete")}
+              onClick={() => act("ClearCompleted")}
+            >
+              Clear completed
+            </button>
+            <button
+              disabled={!!active || !rows.length}
+              onClick={() => act("Clear")}
+            >
+              Clear queue
+            </button>
+          </div>
+        )}
       </section>
-      <section className="transfer">
-        <div className="line">
-          <h2>
-            <Icon name="activity" />
-            Transfer
-          </h2>
-          <span className="grow" role="status">
-            {active
-              ? (r ? events[r.stage] : "Rechecking") +
-                " · " +
-                current?.meta.name
-              : blocked
-                ? status[blocked.status] + " · " + blocked.meta.name
-                : view?.paused
-                  ? "Verify completion on PS4 to continue."
-                  : r?.stage === "ReportedComplete"
+      <section className={"transfer " + (active ? "live" : "")}>
+        {active && (
+          <div className="backdrop">
+            <img alt="" src={hero?.backdrop || hero?.icon || mark} />
+          </div>
+        )}
+        <div className="line now">
+          {active ? <Thumb art={hero} /> : <Icon name="activity" />}
+          <div className="grow" role="status">
+            <small>
+              {active
+                ? r
+                  ? events[r.stage]
+                  : "Rechecking file"
+                : complete
+                  ? "Queue finished"
+                  : blocked
+                    ? "Queue stopped"
+                    : view?.paused
+                      ? "Verify on PS4"
+                      : "Transfer"}
+            </small>
+            <strong>
+              {current
+                ? titleOf(current.meta.name, hero)
+                : blocked
+                  ? stateName + " · " + blocked.meta.name
+                  : complete
                     ? "Transfer reported complete · Verify on PS4"
-                    : rows.length
-                      ? "Ready to start"
-                      : "Idle"}
-          </span>
+                    : view?.paused
+                      ? stateName
+                      : !rows.length
+                        ? "Waiting for packages"
+                        : !ready
+                          ? "Configure the console to start"
+                          : "Ready to transfer"}
+            </strong>
+          </div>
           {active ? (
             <>
               <button
@@ -940,74 +1123,119 @@ function App() {
         {blocked && (
           <small className="bad">
             Check the console first. Retry returns this package to the front for
-            a new Start. {blocked.fault && describeFault(blocked.fault, faults)}
+            a new Start.
           </small>
         )}
-        <div className="line">
-          <progress max="100" value={pct} aria-label="Console progress" />
-          <b>{(Math.floor(pct * 10) / 10).toFixed(1)}%</b>
-        </div>
-        <div className="metrics">
-          <span>
-            PC served <b>{r ? bytes(r.served) : "—"}</b>
-          </span>
-          <span>
-            5s average <b>{active && r ? bytes(r.rate) + "/s" : "—"}</b>
-          </span>
-          <span>
-            Console received{" "}
-            <b>{p?.received != null ? bytes(p.received) : "—"}</b>
-          </span>
-          <span>
-            ETA{" "}
-            <b>{duration(active && r?.stage === "Tracking" ? p?.eta : null)}</b>
-          </span>
-        </div>
+
+        {active && (
+          <div className="line percent">
+            <progress max="100" value={pct} aria-label="Console progress" />
+            <b>{(Math.floor(pct * 10) / 10).toFixed(1)}%</b>
+          </div>
+        )}
+        {(!!active || complete) && (
+          <div className="metrics">
+            <Metric
+              label={complete ? "Average speed" : "PC speed · 5s"}
+              value={
+                complete
+                  ? speed(
+                      (1000 * stats.finished_bytes) /
+                        Math.max(1, stats.finished_ms),
+                    )
+                  : r
+                    ? speed(r.rate)
+                    : "—"
+              }
+            />
+            {active && (
+              <Trace key={active} ms={r?.elapsed_ms ?? 0} rate={r?.rate ?? 0} />
+            )}
+            <Metric
+              label="Elapsed"
+              value={duration(
+                Math.floor(
+                  (complete ? stats.finished_ms : (r?.elapsed_ms ?? 0)) / 1000,
+                ),
+              )}
+            />
+            {active && (
+              <>
+                <Metric
+                  label="Console received"
+                  value={p?.received != null ? bytes(p.received) : "—"}
+                />
+                <Metric label="PC served" value={r ? bytes(r.served) : "—"} />
+                <Metric
+                  label="Transfer ETA"
+                  value={duration(r?.stage === "Tracking" ? p?.eta : null)}
+                />
+              </>
+            )}
+            {complete && (
+              <>
+                <Metric
+                  label="Transferred"
+                  value={bytes(stats.finished_bytes)}
+                />
+                <Metric
+                  label="Completed"
+                  value={stats.completed + " / " + stats.total}
+                />
+              </>
+            )}
+          </div>
+        )}
         {r && r.connections != null && (
-          <small>
+          <small className="callback">
             {r.task_id != null && "Task " + r.task_id + " · "}
             {callbackStatus(r.connections, r.requests, r.served, !!active)}
           </small>
         )}
       </section>
       <section className="history">
-        <h2>
-          <Icon name="log" />
-          Activity
-          <span className="spacer" />
-          <label
-            className="protocol"
-            title="Write sanitized RPI and package request details to %LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log"
+        <div className="line">
+          <button
+            className="disclose"
+            aria-expanded={logs}
+            onClick={() => showLogs(!logs)}
           >
-            <input
-              type="checkbox"
-              checked={settings.diagnostics}
-              disabled={locked || !view?.protocol_available}
-              onChange={(e) => change({ diagnostics: e.target.checked })}
-            />
-            {view && !view.protocol_available
-              ? "Protocol log unavailable"
-              : "Protocol log"}
-          </label>
-          <small>
-            {view
-              ? view.logging
-                ? "Local diagnostics on"
-                : "Session log only"
-              : ""}
+            <Icon name="log" />
+            Activity
+            <Icon name="down" />
+          </button>
+          <small className={"grow " + (warning ? "uncertain" : "")}>
+            {latest &&
+              new Date(latest.time * 1000).toLocaleTimeString() +
+                " · " +
+                (events[latest.event] ?? latest.event) +
+                (latest.fault
+                  ? " · " + describeFault(latest.fault, faults)
+                  : "")}
           </small>
-        </h2>
-        <div className="entries">
-          {view?.entries.map(({ event, time, fault }, i) => (
-            <div key={i}>
-              <time>{new Date(time * 1000).toLocaleTimeString()}</time>
-              <span className={fault && fault !== "Cancelled" ? "bad" : ""}>
-                {events[event]}
-                {fault ? " · " + describeFault(fault, faults) : ""}
-              </span>
-            </div>
-          ))}
+          <small>
+            {settings.diagnostics
+              ? "Protocol on"
+              : view?.logging
+                ? "Local log"
+                : "Session only"}
+          </small>
         </div>
+        {logs && (
+          <>
+            <div className="entries">
+              {view?.entries.map(({ event, time, fault }, i) => (
+                <div key={i}>
+                  <time>{new Date(time * 1000).toLocaleTimeString()}</time>
+                  <span className={fault && fault !== "Cancelled" ? "bad" : ""}>
+                    {events[event]}
+                    {fault ? " · " + describeFault(fault, faults) : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </section>
       {preview.length > 0 && (
         <Results

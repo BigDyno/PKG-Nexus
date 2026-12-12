@@ -1,4 +1,4 @@
-# Threat model for v0.2.1
+# Threat model for v0.4.0
 
 The protected assets are the selected package, unrelated PC files, network credentials, console state, private filenames and availability of the sender. The operator, local Windows installation and build chain are trusted. LAN hosts, HTTP inputs, received JSON and package metadata may be hostile.
 
@@ -15,6 +15,8 @@ The protected assets are the selected package, unrelated PC files, network crede
 | Substitution between scan and start | Recheck handle identity, size, timestamps and header. Pin the validated handle for transfer. | Same-identity edits that preserve all checked fields can evade detection. A hostile SMB server can misreport identity. |
 | Stale UI, duplicate submit or premature advancement | Revision checks, protected active row, single active slot, per-run destination, explicit retry, manual default or opt-in repeated byte checks and bounded draining | A human or the experimental policy can advance too early. RPI can report progress without a completed installation. |
 | Preferences disclosure or tampering | Local versioned settings, lexical validation, no automatic storage or console access, runtime subnet checks | The profile contains private addresses and a folder path. Local account access allows tampering. Review settings before use. |
+| Malicious SFO, encrypted payloads or malformed images | [Preview limits](EMBEDDED-METADATA.md), checked extents, one read worker, UTF-8 filtering, strict IDs, fresh still PNGs, static fallback | Hostile files can waste bounded CPU or hold a network read. Avoid trusting displayed titles and images as proof of identity. |
+| Thumbnail privacy | Explicit queued inputs only, session memory, no remote requests, no log values, no persistent cache | Artwork, filenames and identifiers are visible on screen and can appear in screenshots or process memory. |
 | Supply chain compromise | Version locks, advisory checks, license collection and loader hash | Unsigned artifacts depend on trusted local build and distribution. |
 
 The test suite exercises the network and file boundaries using loopback and synthetic input. It does not model hardware behavior, adversarial routing, OS vulnerabilities or a compromised administrator.

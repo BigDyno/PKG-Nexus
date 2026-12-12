@@ -1,4 +1,4 @@
-# Diagnosing a transfer in v0.2.2
+# Diagnosing a transfer in v0.4.0
 
 ## What the original run tells us
 
@@ -14,7 +14,7 @@ The [PS4 error catalogue](https://www.psdevwiki.com/ps4/CE) identifies `0x809900
 
 ## Collect a trace
 
-1. Open the v0.2.0 build. Check **Protocol log** beside **Activity** before testing the connection. This setting is off at launch. The test performs a lookup and an optional status probe. It does not submit an installation.
+1. Open Settings and enable **Protocol log** before testing the connection. This setting is off at launch. The test performs a lookup and an optional status probe. It does not submit an installation.
 2. Only for an intended, authorized installation, observe the task ID and callback summary under Installation. Keep the window open through the result. After ambiguous submission or a rejected stop, check the PS4 before another attempt. The app never resubmits automatically.
 3. Open `%LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log`. The default `diagnostic.log` in that directory retains activity and error codes even with protocol logging off. Neither file is in the portable folder.
 4. Review the time window from `install submitting` to `session outcome`, including nearby connection close records. Times are Unix seconds. Connection numbers restart for each listener. The optional file includes task IDs and byte counts. Review excerpts before sharing. Keep package metadata, IPs, raw console logs and URLs private.

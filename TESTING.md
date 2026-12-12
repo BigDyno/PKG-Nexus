@@ -27,6 +27,20 @@ cargo build --workspace --release --locked
 | Authorization | Wrong peer, invalid path, traversal, query strings, invalid method and old token after server restart |
 | Session | Single direct submission, poll failure and recovery, separate PC and console metrics, uncertain replies, stop with ID, cancel during submission and URL revocation |
 
+## v0.4.0 validation on 2026-12-12
+
+All 56 engine tests and five noninteractive desktop tests passed in debug and release. The interactive Windows taskbar test ran separately and passed. Eight Node tests passed, for 70 distinct tests. TypeScript, Prettier, rustfmt, Clippy with warnings denied, Vite, both workspace builds and advisory checks passed. The existing Windows file symlink subcase lacked creation privileges. The directory junction case ran.
+
+The preview fixtures cover readable icon0, pic0 and pic1, absent and encrypted entries, short and oversized data, invalid offsets, excessive image width, truncated files, bounded SFO strings and preserved package reads. The UI suite checks the 96-result cache, graph time and count bounds, sample gaps, labels, selection, receiver edits and completion semantics. The earlier queue, cancellation, settings, HTTP and taskbar tests remain in place.
+
+### Visual inspection
+
+- Native Windows v0.2.2 rollback and v0.4.0 release windows at 1040×750 and 760×630. The v0.4.0 release picker loaded four synthetic packages, including a missing image, long names and three SFO categories. Verified reorder and inspected fallback, icons and truncation.
+- A separate debug identifier tested first launch without touching existing preferences. The app started empty with the console untested.
+- An isolated local Vite configuration fed synthetic states to a compiled Tauri development window for active graph and backdrop, completion, failure, uncertainty, diagnostics, empty queue, settings, minimum and maximized inspection. These scenarios are illustrative. The production Vite build was regenerated without the fixture adapter. No synthetic telemetry or package files are distributed.
+- Native scaling was 100%. WebView2 device-scale overrides simulated 125% and 150%. These do not exercise physical multi-monitor DPI transitions.
+- With authorization, compare real readable and unsupported artwork, local and UNC packages, transfer and idle taskbar behavior, manual and automatic progression, cancellation, notification and final console state on a physical V3.58 receiver. Verify that unavailable media cannot block unrelated UI commands.
+
 ## v0.2.2 validation on 2026-12-12
 
 The regression suite includes 52 engine tests, five noninteractive desktop tests and three frontend tests. New checks exercise no-value clears, repeated idle polls, changed integer progress, dropped updates and verification retained after preflight and completion. The Windows file symlink fixture requires privileges unavailable on this host. The junction regression ran.

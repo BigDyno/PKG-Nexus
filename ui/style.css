@@ -1,13 +1,28 @@
 :root {
   color-scheme: dark;
+  --bg: #0c1017;
+  --panel: #121822;
+  --raised: #1c2735;
+  --mint: #68e4c3;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --line: #273241;
+  --hover: #253346;
+  --error: #ff968e;
+  --warn: #ffd087;
+  --success: #76e0af;
+  --radius: 12px;
+  --gap: 12px;
+  --pad: 18px;
+  --fast: 145ms;
+  --shadow: 0 4px 12px #0002;
   font:
-    14px/1.4 "Segoe UI",
+    14px/1.4 "Segoe UI Variable Text",
+    "Segoe UI",
     sans-serif;
-  color: #edf3fb;
-  background: #0b1017;
-  --mint: #62e5c0;
-  --muted: #a4b3c8;
-  --border: #2a3545;
+  color: var(--text);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
   accent-color: var(--mint);
 }
 * {
@@ -15,53 +30,45 @@
 }
 body,
 h1,
-h2 {
+h2,
+h3 {
   margin: 0;
-}
-body {
-  background: radial-gradient(ellipse at 12% 0, #10252b80, transparent 46%);
-  min-height: 100vh;
 }
 main {
   height: 100vh;
-  padding: 0 22px 16px;
-  max-width: 1580px;
-  margin: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  padding: 0 24px 16px;
+  gap: var(--gap);
+  max-width: 1920px;
+  margin: auto;
 }
 header,
-h2,
 .line,
-.lan,
+h2,
 button,
-.consolelabel b,
-.order,
 label:has(input[type="checkbox"]),
-.metrics {
+.identity,
+.order,
+.lan,
+.overall {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
 header {
-  min-height: 45px;
+  height: 56px;
   padding-top: 10px;
+  flex: none;
 }
 .logo {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--mint);
-  color: #0a1820;
-  font-size: 22px;
-  font-weight: 900;
+  width: 36px;
+  height: 36px;
 }
 h1 {
   font-size: 22px;
-  letter-spacing: -0.8px;
+  letter-spacing: -0.7px;
+  font-weight: 700;
 }
 h1 span {
   font-weight: 400;
@@ -70,12 +77,13 @@ h2 {
   font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
+  letter-spacing: -0.2px;
 }
 small,
-.lan,
 label,
-.metrics,
-.head,
+.lan,
+.version,
+.overall,
 .entries {
   font-size: 12px;
   color: var(--muted);
@@ -84,294 +92,557 @@ label,
 small {
   display: block;
 }
-.lan,
-.ok,
+.version,
+.count {
+  border-radius: 5px;
+  background: var(--raised);
+  padding: 2px 7px;
+  font-size: 11px;
+}
+.lan {
+  gap: 6px;
+  border-right: 1px solid var(--line);
+  padding-right: 18px;
+  margin-right: 4px;
+}
+.lan svg,
 h2 svg,
-.accent {
+.disclose svg:first-child,
+.now > svg,
+.ok,
+.count {
   color: var(--mint);
 }
 .spacer,
 .grow {
   flex: 1;
+  min-width: 0;
 }
 .grow,
+.grow strong,
 .file strong,
-.file small {
-  overflow: hidden;
+.file small,
+.address {
+  display: block;
   white-space: nowrap;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 section,
 dialog {
-  background: #141b26;
-  border: 1px solid #263242;
-  border-radius: 12px;
-  padding: 13px 16px;
-}
-.console {
-  display: grid;
-  align-items: end;
-  grid-template-columns:
-    auto minmax(110px, 1fr) minmax(102px, 0.8fr)
-    76px minmax(130px, 1.7fr) auto auto;
-  gap: 10px;
-}
-.consolelabel {
-  align-self: center;
-  margin-right: 8px;
-}
-.consolelabel small {
-  padding-left: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 12px var(--pad);
+  box-shadow: var(--shadow);
 }
 button,
 input,
 select {
-  border: 1px solid #354355;
-  background: #202b3b;
-  border-radius: 7px;
-  color: inherit;
   font:
     600 13px "Segoe UI",
     sans-serif;
+  color: inherit;
+  background: var(--raised);
+  border: 1px solid #344255;
+  border-radius: 7px;
 }
 button {
-  cursor: pointer;
-  padding: 0 12px;
+  gap: 7px;
   min-height: 33px;
-  white-space: nowrap;
+  padding: 0 13px;
+  cursor: pointer;
   justify-content: center;
-  gap: 6px;
+  white-space: nowrap;
+  transition:
+    background var(--fast),
+    color var(--fast),
+    border-color var(--fast),
+    transform var(--fast);
 }
-button:hover:enabled {
-  background: #304158;
-  border-color: #58708d;
+button svg,
+.lan svg {
+  width: 16px;
+  height: 16px;
+}
+button:enabled:hover {
+  background: var(--hover);
+  border-color: #527082;
+}
+button:enabled:active {
+  transform: translateY(1px);
 }
 button:disabled {
   opacity: 0.48;
   cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+button.primary,
+button.accent {
+  background: var(--mint);
+  color: #08251f;
+  border-color: transparent;
+}
+button.primary:hover:enabled,
+button.accent:hover:enabled {
+  background: #95f4da;
+}
+button.set,
+button.disclose,
+.batch button {
+  background: transparent;
+  border-color: transparent;
+}
+button.disclose {
+  padding: 0 3px;
+  font-size: 14px;
+}
+button.disclose svg:first-child {
+  width: 19px;
+  height: 19px;
+}
+button.disclose svg:last-child {
+  color: var(--muted);
+  transition: transform var(--fast);
+}
+button.disclose[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
 }
 input:not([type="checkbox"]),
 select {
   width: 100%;
   min-width: 0;
   display: block;
+  height: 34px;
+  padding: 0 9px;
   margin-top: 4px;
-  padding: 0 8px;
-  height: 33px;
-  background: #0d141e;
   font-weight: 400;
-  color: #eef4fc;
+  color: var(--text);
+  background: var(--bg);
 }
 input[type="checkbox"] {
   width: 15px;
   height: 15px;
-  margin: 0;
   flex: none;
+  margin: 0;
 }
-button:focus-visible,
-input:focus-visible,
-select:focus-visible {
-  outline: 2px solid var(--mint);
-  outline-offset: 1px;
+.connection,
+.history {
+  padding-block: 8px;
 }
-button.primary {
-  background: var(--mint);
-  color: #08241e;
-  border-color: transparent;
+.connection .line {
+  gap: 16px;
 }
-button.primary:hover:enabled {
-  background: #98f6dc;
+.address {
+  font-size: 13px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
 }
-button.accent {
-  background: #163530;
-  border-color: #305951;
+.fields {
+  display: grid;
+  grid-template-columns: 1fr 0.9fr 76px 1.5fr auto;
+  gap: 10px;
+  align-items: end;
+  padding: 10px 0 4px;
+  animation: rise 0.18s ease-out;
 }
-button.accent:hover:enabled {
-  background: #205045;
+.fields label {
+  min-width: 0;
 }
-.bad,
-.danger,
-.rowerror,
+.fields button {
+  padding: 0 9px;
+}
+dialog {
+  width: min(620px, 92vw);
+  color: var(--text);
+  padding: 20px;
+  box-shadow: 0 24px 100px #0009;
+  max-height: 92vh;
+}
+dialog[open],
+.entries,
 [role="alert"] {
-  color: #ffb09c;
+  animation: rise 0.18s ease-out;
 }
-[role="alert"] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+dialog::backdrop {
+  background: #05090ed1;
+}
+.settings h3 {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  margin: 16px 0 9px;
+  padding-top: 12px;
+  color: var(--mint);
+}
+.settings label:has(input[type="checkbox"]) {
+  color: var(--text);
+  font-size: 13px;
+}
+.settings .fields {
+  padding: 0;
+  grid-template-columns: 1fr 1fr 72px auto;
+}
+.settings .fields label:nth-child(4) {
+  grid-row: 2;
+  grid-column: 1/4;
+}
+.settings .fields label:first-child {
+  grid-column: 1/3;
+}
+.settings .fields label:nth-child(2) {
+  grid-column: 3/5;
+}
+.settings .fields label:nth-child(3) {
+  grid-column: 1;
+  grid-row: 2;
+}
+.settings .fields label:nth-child(4) {
+  grid-column: 2/4;
+}
+.settings .bottom {
+  margin-top: 18px;
+}
+.options {
+  display: grid;
+  gap: 8px;
+}
+.results {
+  max-height: 55vh;
+  overflow: auto;
+}
+.results label {
+  padding: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: inherit;
+}
+.results label:has(:checked) {
+  background: #142e2d;
+}
+dialog:not(.settings) .line {
+  margin-block: 10px;
 }
 .queue {
   flex: 1;
+  min-height: 205px;
   display: flex;
   flex-direction: column;
-  min-height: 202px;
-  gap: 9px;
+  gap: 10px;
   position: relative;
+  padding-bottom: 9px;
 }
-.tools label {
-  margin-right: 6px;
+.mode {
+  font-size: 11px;
 }
 .drop {
   flex: 1;
+  border-radius: 9px;
+  background: #0f161f;
+  border: 1px dashed #364858;
   display: flex;
   flex-direction: column;
-  gap: 5px;
   align-items: center;
   justify-content: center;
-  border: 1px dashed #435369;
-  border-radius: 9px;
-  background: #101722;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 6px;
 }
-.drop svg {
-  width: 30px;
-  height: 30px;
-  color: var(--mint);
-  margin-bottom: 3px;
+.parcel {
+  width: 212px;
+  height: clamp(48px, 11vh, 110px);
+  margin-bottom: 5px;
 }
 .drop b {
-  font-size: 15px;
   font-weight: 600;
+  font-size: 18px;
+  letter-spacing: -0.35px;
+}
+.drop small {
+  font-size: 13px;
+}
+.drop .actions {
+  margin-top: 12px;
 }
 .drag:after {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  background: #10332cf2;
+  background: #102e2df5;
   color: var(--mint);
   content: "Drop files or folders to add";
   font-size: 18px;
   border: 1px dashed;
   border-radius: 12px;
+  z-index: 3;
+  animation: rise 0.14s;
 }
-.batch button,
-.scan button {
-  font-size: 12px;
-  min-height: 27px;
-  padding: 0 9px;
-  background: transparent;
+.overall {
+  font-variant-numeric: tabular-nums;
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.overall b {
+  color: var(--mint);
+  font-weight: 600;
+}
+.overall progress {
+  min-width: 55px;
+}
+progress {
+  appearance: none;
+  height: 6px;
+  display: block;
+  width: 100%;
+  flex: 1;
+  border: 0;
+}
+progress::-webkit-progress-bar {
+  background: #2b3848;
+  border-radius: 5px;
+  overflow: hidden;
+}
+progress::-webkit-progress-value {
+  background: var(--mint);
+  border-radius: 5px;
+  transition: width 0.25s;
 }
 .list,
+.results,
 .entries,
-.results {
-  overflow: auto;
+dialog {
   scrollbar-width: thin;
-  scrollbar-color: #46556a transparent;
+  scrollbar-color: #42526a transparent;
 }
 .list {
   flex: 1;
-  border-block: 1px solid var(--border);
+  border-block: 1px solid var(--line);
+  overflow: auto;
 }
 .columns {
   display: grid;
-  grid-template-columns: 17px minmax(0, 1fr) 108px minmax(150px, 22%) 119px;
-  gap: 10px;
-  padding: 8px;
+  grid-template-columns: 16px minmax(0, 1fr) 10% minmax(160px, 20%) 124px;
+  gap: 14px;
   align-items: center;
-  font-size: 12px;
+  padding: 8px;
 }
 .head {
-  background: #101722;
+  background: #161f2b;
   position: sticky;
   top: 0;
   z-index: 1;
+  color: var(--muted);
+  font:
+    600 11px "Segoe UI",
+    sans-serif;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
 }
 .item {
-  border-top: 1px solid #263140;
-  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  border-top: 1px solid #232e3c;
+  transition: background var(--fast);
+  content-visibility: auto;
+  contain-intrinsic-height: auto 49px;
+}
+.item:hover {
+  background: #192333;
+}
+.picked {
+  background: #182e35;
+}
+.current,
+.over {
+  background: #15302f;
+  box-shadow: inset 3px 0 var(--mint);
+}
+.identity,
+.file {
+  min-width: 0;
+}
+.thumbnail {
+  display: block;
+  width: 46px;
+  height: 46px;
+  border-radius: 7px;
+  object-fit: cover;
+  background: var(--raised);
+  flex: none;
+  animation: rise 0.2s;
+}
+.generic {
+  padding: 6px;
 }
 .file strong {
-  display: block;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
 }
-.file small {
+.file small,
+.item small {
   font-size: 11px;
 }
-.picked,
-.item:hover {
-  background: #1b2939;
+.file .tags {
+  color: #b4c4d8;
 }
-.over,
-.current {
-  background: #153632;
-  box-shadow: inset 3px 0 var(--mint);
+.item .ok {
+  color: var(--success);
+}
+.item progress {
+  margin-top: 5px;
+  height: 4px;
+}
+.status {
+  transition: color var(--fast);
+}
+.status i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 6px;
+}
+.Pending,
+.Skipped,
+.cancelled {
+  color: var(--muted);
+}
+.Transferring {
+  color: var(--mint);
+}
+.ReportedComplete i,
+.Failed i,
+.Uncertain i {
+  background: transparent;
+  width: auto;
+  height: auto;
+  vertical-align: initial;
+}
+.ReportedComplete i:before {
+  content: "✓";
+}
+.Failed i:before {
+  content: "×";
+}
+.Uncertain i:before {
+  content: "!";
 }
 .order {
   gap: 4px;
 }
 .handle {
-  cursor: grab;
-  font-size: 20px;
-  user-select: none;
-  touch-action: none;
-  padding-right: 3px;
+  font-size: 19px;
   color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  padding: 2px;
 }
 .order button {
-  min-height: 27px;
-  width: 27px;
   padding: 0;
+  min-height: 28px;
+  width: 28px;
   font-size: 15px;
+  background: transparent;
+  border-color: var(--line);
+}
+.order button:last-child:hover {
+  color: var(--error);
 }
 .rowerror {
   grid-column: 2/-1;
 }
+.batch,
+.history .line {
+  gap: 6px;
+}
+.batch button,
+.scan button {
+  min-height: 25px;
+  padding: 0 8px;
+  font-size: 12px;
+}
 .transfer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
+  gap: 9px;
+  isolation: isolate;
+  position: relative;
 }
-.transfer b,
-.metrics b {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: -1;
+  border-radius: inherit;
 }
-.transfer .line > b {
-  min-width: 47px;
-  text-align: right;
-  color: var(--mint);
-}
-.transfer small,
-.rowerror {
-  max-height: 54px;
-  overflow: auto;
-}
-progress {
-  appearance: none;
-  height: 7px;
-  flex: 1;
-  display: block;
+.backdrop img {
   width: 100%;
-  border: 0;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.31;
+  animation: rise 0.25s;
 }
-progress::-webkit-progress-bar {
-  background: #2c3849;
-  border-radius: 8px;
+.backdrop:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #101824e8, #10182499 45%, #10182472);
 }
-progress::-webkit-progress-value {
-  background: var(--mint);
-  border-radius: 8px;
+.now strong {
+  font-size: 14px;
+  font-weight: 600;
 }
-.item progress {
-  height: 4px;
-  margin-top: 5px;
+.live .now strong {
+  font-size: 16px;
+}
+.live small {
+  color: #c7d4e3;
+}
+.now > svg {
+  height: 24px;
+  width: 24px;
+}
+.percent b {
+  color: var(--mint);
+  font-size: 16px;
+  min-width: 58px;
+  text-align: right;
 }
 .metrics {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 3.4vw, 70px);
   justify-content: space-between;
-  gap: 6px;
 }
-.metrics b {
-  color: #e0e9f6;
-  margin-left: 5px;
+.metrics strong {
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
 }
-.history h2 {
-  margin-bottom: 7px;
+.metrics > div:first-child strong {
+  font-size: 20px;
+  color: var(--mint);
+}
+.trace {
+  width: 22%;
+  height: 42px;
+  color: var(--mint);
+  min-width: 48px;
+  flex: 1;
+}
+.callback {
+  font-size: 11px;
 }
 .entries {
-  height: clamp(46px, 8vh, 110px);
+  max-height: clamp(62px, 12vh, 170px);
+  overflow: auto;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
 }
 .entries > div {
   display: flex;
@@ -379,111 +650,149 @@ progress::-webkit-progress-value {
   line-height: 21px;
 }
 time {
-  color: #92a6bb;
   min-width: 86px;
-  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
-dialog {
-  width: min(660px, 91vw);
-  color: inherit;
+.entries span:before {
+  content: "●";
+  font-size: 8px;
+  color: var(--mint);
+  margin-right: 8px;
 }
-dialog::backdrop {
-  background: #03080ec9;
+.entries .bad:before {
+  color: var(--error);
 }
-dialog .line {
-  margin-top: 12px;
+.history .grow {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
 }
-.results {
-  margin-top: 12px;
-  max-height: 55vh;
+.bad,
+.danger,
+.rowerror,
+[role="alert"] {
+  color: var(--error);
 }
-.results label {
-  padding: 10px 6px;
-  border-top: 1px solid var(--border);
-  color: inherit;
-  font-size: 13px;
+.uncertain,
+.scan {
+  color: var(--warn);
 }
-.results label:has(:checked) {
-  background: #153632;
+[role="alert"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
-@media (max-width: 900px), (max-height: 700px) {
+@keyframes rise {
+  from {
+    transform: translateY(3px);
+    opacity: 0.25;
+  }
+}
+@media (min-width: 1300px) {
+  :root {
+    --pad: 24px;
+  }
   main {
-    gap: 8px;
-    padding: 0 12px 10px;
-  }
-  section {
-    padding: 10px 12px;
-  }
-  .console {
-    gap: 6px;
-    grid-template-columns: auto 122px 106px 67px minmax(112px, 1fr) auto auto;
-  }
-  .consolelabel {
-    margin: 0;
-  }
-  .consolelabel b svg {
-    display: none;
-  }
-  .consolelabel small {
-    padding: 0;
-  }
-  button {
-    padding: 0 8px;
-    font-size: 12px;
-  }
-  .line {
-    gap: 7px;
-  }
-  header {
-    min-height: 40px;
-    padding-top: 7px;
+    padding-inline: 36px;
   }
   .columns {
-    grid-template-columns: 16px minmax(0, 1fr) 82px 135px 113px;
-    gap: 7px;
+    grid-template-columns: 17px minmax(0, 1fr) 12% 22% 138px;
   }
-  .metrics b {
-    margin-left: 2px;
+  .thumbnail {
+    width: 52px;
+    height: 52px;
   }
-  .history h2 {
-    margin-bottom: 4px;
+  .item {
+    padding-block: 10px;
   }
-  .entries {
-    height: 42px;
-  }
-  .drop svg {
-    height: 22px;
+  .file strong {
+    font-size: 15px;
   }
 }
-.overall {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  font-size: 12px;
-  color: var(--muted);
-  flex-wrap: wrap;
-}
-.overall progress {
-  min-width: 48px;
-}
-.overall b {
-  color: var(--mint);
-}
-.uncertain {
-  color: #ffce70;
-}
-.cancelled {
-  color: #a4b3c8;
-}
-header label {
-  margin-right: 12px;
-}
-@media (max-width: 900px) {
-  header label {
-    margin-right: 0;
+@media (max-width: 900px), (max-height: 700px) {
+  :root {
+    --gap: 8px;
+    --pad: 12px;
+  }
+  main {
+    padding: 0 12px 9px;
+  }
+  header {
+    height: 43px;
+    padding-top: 6px;
+  }
+  .logo {
+    width: 31px;
+    height: 31px;
+  }
+  button {
+    padding: 0 9px;
+    font-size: 12px;
+    min-height: 30px;
+  }
+  .connection,
+  .history {
+    padding-block: 5px;
+  }
+  .connection .line {
+    gap: 10px;
+  }
+  .queue,
+  .transfer {
+    gap: 6px;
+    padding-block: 9px;
+  }
+  .columns {
+    grid-template-columns: 15px minmax(0, 1fr) 78px 136px 108px;
+    gap: 8px;
+    padding: 6px;
+  }
+  .handle {
+    padding: 0;
+  }
+  .order button {
+    width: 25px;
+    min-height: 26px;
   }
   .overall {
-    gap: 6px;
+    gap: 7px;
     font-size: 11px;
+  }
+  .batch button {
+    padding: 0 5px;
+  }
+  .mode {
+    display: none;
+  }
+  .metrics {
+    gap: 14px;
+  }
+  .metrics strong {
+    font-size: 13px;
+  }
+  .metrics > div:first-child strong {
+    font-size: 16px;
+  }
+  .thumbnail {
+    width: 40px;
+    height: 40px;
+  }
+  .drop .actions {
+    margin-top: 5px;
+  }
+  .parcel {
+    height: 58px;
+  }
+  .drop b {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  progress::-webkit-progress-value {
+    animation: none !important;
+    transition: none !important;
   }
 }

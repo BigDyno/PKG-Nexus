@@ -339,6 +339,45 @@ fn snapshot(window: tauri::Window, state: State<Shared>, revision: Option<u64>) 
     view
 }
 
+// A single optional read worker, independent of the serving read slots.
+// The renderer schedules visible rows only and caches successes and misses.
+static PREVIEW_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+#[tauri::command]
+async fn artwork(
+    state: State<'_, Shared>,
+    id: u64,
+    hero: bool,
+) -> Result<nexus_engine::preview::Preview> {
+    let slot = PREVIEW_SLOT.try_acquire().map_err(|_| Fault::Busy)?;
+    let source = {
+        let s = state.lock().unwrap();
+        if hero && s.queue.active != Some(id) || !hero && s.queue.active.is_some() {
+            return Err(Fault::Busy);
+        }
+        s.queue.preview_source(id).ok_or(Fault::NoPackage)?
+    };
+    tokio::task::spawn_blocking(move || {
+        let _guard = slot;
+        nexus_engine::preview::extract(&source, hero)
+    })
+    .await
+    .map_err(|_| Fault::Internal)
+}
+
+#[tauri::command]
+fn show_logs(app: tauri::AppHandle) -> Result<()> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| Fault::Settings)?;
+    let windows = std::env::var_os("SystemRoot").ok_or(Fault::Settings)?;
+    std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+        .arg(dir)
+        .spawn()
+        .map_err(|_| Fault::Settings)?;
+    Ok(())
+}
+
 #[tauri::command]
 fn preferences(state: State<Shared>) -> Settings {
     state.lock().unwrap().prefs.settings.clone()
@@ -652,7 +691,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot,
+            snapshot,artwork,show_logs,
             adapters,
             test_connection,
             choose,
