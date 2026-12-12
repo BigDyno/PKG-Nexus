@@ -1,10 +1,11 @@
 //! One selected package, one LAN receiver, one short-lived HTTP listener.
+mod diagnostics;
 mod package;
 mod rpi;
 mod server;
 mod transfer;
 pub use package::{Metadata, Package};
-pub use rpi::{Detection, Profile, Receiver};
+pub use rpi::{Detection, Profile, Receiver, RpiCode};
 pub use transfer::{Report, Stage, run};
 
 use if_addrs::IfAddr;
@@ -25,8 +26,10 @@ pub enum Fault {
     Timeout,
     Protocol,
     Rejected,
+    RejectedCode(RpiCode),
     UnknownSubmission,
-    ConsoleError,
+    ConsoleError(RpiCode),
+    CancelRejected(RpiCode),
     ProgressUnavailable,
     Expired,
     Busy,

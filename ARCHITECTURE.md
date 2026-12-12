@@ -30,7 +30,7 @@ The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/m
 | Classic flatZ | 12800 | POST family, no version request. Accepts string booleans and legacy bare hexadecimal numeric tokens outside JSON strings. | Original source and README. Forks can differ. |
 | Other compatible variants | User supplied | Select the closest profile. Unknown status fields leave version blank. A failed lookup blocks submission. | No scanning, guessing ports or switching transports. Non-classic endpoints need an additional profile implementation. |
 
-`Profile` controls optional probing, with defaults editable in the UI. Every request uses a numeric address. No receiver text is rendered other than a bounded numeric version and validated progress. The following operations are sequential.
+`Profile` controls optional probing, with defaults editable in the UI. Every request uses a numeric address. UI strings come from the application. Only validated numeric version, task and progress fields and error codes cross from RPI. The following operations are sequential.
 
 1. Test and preflight POST `/api/is_exists` with a fixed valid-shaped title ID `CUSA00001`. Require success and a boolean or boolean string. This discloses no selection. Optionally read status and accept numeric `version` or `rpi_version`.
 2. Bind the server, then POST `/api/install` with `type=direct` and a single URL in `packages`. Accept a successful nonnegative task ID. Never automatically resubmit. Any ambiguous result revokes the URL.
@@ -42,3 +42,11 @@ The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/m
 Validate a single regular .pkg with the PS4 magic, big-endian entry count at 0x10, table offset at 0x18, bounded table extent, content ID at 0x40 and package size at 0x430 matching disk length. There is no SFO, icon or executable parsing. Strict checks may exclude unconventional homebrew.
 
 GET returns 200 or 206 for a single inclusive, open-ended or suffix byte range. Clamp end offsets at EOF. Invalid, unsatisfiable, repeated or multipart ranges return 416 and the file length. HEAD returns the full representation headers with no body and ignores Range. Without a stored validator, If-Range yields the full representation. Only the exact temporary path is served. Counters record bytes yielded to HTTP, so retransmissions count again and a disconnect may leave buffered bytes unreceived.
+
+Starting with v0.1.2 the lookup compares the raw origin-form path with the session path. The receiver may append a query string. No query parameters are interpreted, logged or passed to filesystem operations. Absolute-form URIs and mismatched paths remain invalid.
+
+## Transfer diagnostics
+
+The RPI layer separates transport, HTTP, API rejection and task status. A successful progress envelope can still report a terminal task error. The engine normalizes signed and unsigned 32-bit decimal codes, hexadecimal values, numeric strings and explicit BGFT tokens to unsigned bits. Error codes reach IPC as exact numbers. Logs and the interface format the same bits in hexadecimal and decimal. Malformed progress is retried with the existing backoff. Failed control calls retain their own error codes. See [Diagnostics](DIAGNOSTICS.md) for the evidence and limits.
+
+Only the configured peer contributes to connection and parsed-request counters. A trace sink is installed per operation when enabled. It receives allowlisted summaries, never raw HTTP or JSON. Each accepted connection handles one request, so its local connection number correlates headers and final body counts. The desktop sends protocol lines to a bounded writer queue outside the transfer workers.

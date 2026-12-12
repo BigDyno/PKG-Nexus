@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import { type Fault, describeFault, callbackStatus } from "./diagnostics";
 
 type Adapter = { ip: string; name: string };
 type Settings = {
@@ -9,6 +10,7 @@ type Settings = {
   ip: string;
   port: number;
   profile: "Rawblue" | "Classic";
+  diagnostics: boolean;
 };
 type Detection = { profile: Settings["profile"]; version: string | null };
 type Progress = {
@@ -18,7 +20,10 @@ type Progress = {
 };
 type Report = {
   stage: string;
-  fault: string | null;
+  fault: Fault | null;
+  task_id: number | null;
+  connections: number | null;
+  requests: number;
   served: number;
   rate: number;
   progress: Progress | null;
@@ -30,8 +35,9 @@ type View = {
   active: boolean;
   dragging: boolean;
   report: Report | null;
-  entries: { time: number; event: string; fault: string | null }[];
+  entries: { time: number; event: string; fault: Fault | null }[];
   logging: boolean;
+  protocol_available: boolean;
 };
 
 const faults: Record<string, string> = {
@@ -50,8 +56,6 @@ const faults: Record<string, string> = {
   Rejected: "RPI declined the request. Check the console for details.",
   UnknownSubmission:
     "RPI did not confirm a task ID. Check the console before retrying.",
-  ConsoleError:
-    "The console reported a task error. Check storage and the package on the PS4.",
   ProgressUnavailable:
     "RPI progress unavailable. Check the console. The package remains available.",
   Expired: "The sharing window expired. Check the console before retrying.",
@@ -132,6 +136,7 @@ function App() {
     ip: "",
     port: 12801,
     profile: "Rawblue",
+    diagnostics: false,
   });
   const [detected, detect] = useState<Detection | null>(null);
   const [testing, test] = useState(false);
@@ -189,7 +194,7 @@ function App() {
       detect(await invoke<Detection>("test_connection", { settings }));
     } catch (e) {
       fail(true);
-      alert(faults[String(e)] ?? faults.Internal);
+      alert(describeFault(e, faults));
     } finally {
       test(false);
     }
@@ -204,7 +209,7 @@ function App() {
       );
       setView(await invoke<View>("snapshot"));
     } catch (e) {
-      alert(faults[String(e)] ?? faults.Internal);
+      alert(describeFault(e, faults));
     } finally {
       setBusy(false);
     }
@@ -223,9 +228,9 @@ function App() {
   const message =
     error ||
     (view?.entries[0]?.event === "SelectionFailed"
-      ? faults[view.entries[0].fault ?? ""]
+      ? describeFault(view.entries[0].fault, faults)
       : null) ||
-    (r?.fault && r.fault !== "Cancelled" ? faults[r.fault] : "");
+    (r?.fault && r.fault !== "Cancelled" ? describeFault(r.fault, faults) : "");
   return (
     <main>
       <header>
@@ -233,7 +238,7 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small>v0.1.0</small>
+        <small>v0.1.2</small>
         <div className="spacer" />
         <div className="lan">
           <Icon name="shield" /> LAN only
@@ -430,6 +435,17 @@ function App() {
             </b>
           </div>
         </div>
+        {r && r.connections != null && (
+          <div className="callback">
+            {r.task_id != null && "Task " + r.task_id + " · "}
+            {callbackStatus(
+              r.connections,
+              r.requests,
+              r.served,
+              !!view?.active,
+            )}
+          </div>
+        )}
         {message && <div role="alert">{message}</div>}
       </section>
       <section className="history">
@@ -437,6 +453,22 @@ function App() {
           <Icon name="log" />
           Activity
           <span className="spacer" />
+          <label
+            className="protocol"
+            title="Write sanitized RPI and package request details to %LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log"
+          >
+            <input
+              type="checkbox"
+              checked={settings.diagnostics}
+              disabled={locked || !view?.protocol_available}
+              onChange={(e) =>
+                setSettings({ ...settings, diagnostics: e.target.checked })
+              }
+            />
+            {view && !view.protocol_available
+              ? "Protocol log unavailable"
+              : "Protocol log"}
+          </label>
           <small>
             {view
               ? view.logging
@@ -451,7 +483,7 @@ function App() {
               <time>{new Date(time * 1000).toLocaleTimeString()}</time>
               <span className={fault && fault !== "Cancelled" ? "bad" : ""}>
                 {events[event]}
-                {fault ? " · " + faults[fault] : ""}
+                {fault ? " · " + describeFault(fault, faults) : ""}
               </span>
             </div>
           ))}

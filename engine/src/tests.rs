@@ -1,4 +1,5 @@
 use super::*;
+mod diagnostics;
 use crate::server::Server;
 use axum::{
     Json, Router,
@@ -204,6 +205,13 @@ async fn peer_token_traversal_restart() {
         .await
         .unwrap();
     assert!(client().get(&deny.url).send().await.is_err());
+    assert!(
+        client()
+            .get(format!("{}?extra=1", deny.url))
+            .send()
+            .await
+            .is_err()
+    );
     let s = Server::start(HOST, HOST, pkg.clone()).await.unwrap();
     let token = s.url.split('/').next_back().unwrap().to_owned();
     for path in [
@@ -211,7 +219,10 @@ async fn peer_token_traversal_restart() {
         "/wrong.pkg",
         "/../a.pkg",
         "/%2e%2e%2fa.pkg",
-        &format!("/{token}?file=bad"),
+        &format!("/wrong.pkg?file={token}"),
+        &format!("/{token}/extra?file=bad"),
+        &format!("/%2e%2e%2f{token}?x=1"),
+        &format!("http://example.invalid/{token}?x=1"),
         &format!("/../{token}"),
     ] {
         assert!(raw(&s.url, path).await.starts_with("HTTP/1.1 404"));
@@ -225,6 +236,43 @@ async fn peer_token_traversal_restart() {
             .await
             .starts_with("HTTP/1.1 404")
     );
+}
+
+#[tokio::test]
+async fn exact_package_path_allows_console_query_for_head_get_and_range() {
+    let (_dir, pkg) = fixture(2048);
+    let server = Server::start(HOST, HOST, pkg).await.unwrap();
+    let url = format!("{}?download=1&file=..%2Fother.pkg", server.url);
+    let c = client();
+    let head = c.head(&url).send().await.unwrap();
+    assert_eq!(head.status(), 200);
+    assert_eq!(head.headers()["content-length"], "2048");
+    assert!(head.bytes().await.unwrap().is_empty());
+    let response = c
+        .get(&url)
+        .header("Range", "bytes=2044-")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 206);
+    assert_eq!(response.headers()["content-range"], "bytes 2044-2047/2048");
+    assert_eq!(response.bytes().await.unwrap(), "tail");
+    let full = c.get(&url).send().await.unwrap();
+    assert_eq!(full.status(), 200);
+    assert_eq!(full.bytes().await.unwrap().len(), 2048);
+    assert_eq!(
+        c.get(&url)
+            .header("Range", "bytes=2048-")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        416
+    );
+    assert_eq!(c.post(&url).send().await.unwrap().status(), 405);
+    assert_eq!(server.bytes(), 2052);
+    assert_eq!(server.requests_with_query(), 5);
+    assert_eq!(server.not_found(), 0);
 }
 
 #[tokio::test]

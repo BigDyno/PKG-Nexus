@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.2 · 2026-12-12
+
+- Fix a reproducible HTTP 404 when the receiver appends a query to a valid package path. Preserve exact random path authorization, peer restrictions, range semantics and single submission.
+- Add a sanitized callback summary to the standard log so a failed attempt can be checked even when the optional protocol log is off.
+- Explain duplicate download task errors and test rejection after successful metadata requests.
+
+## 0.1.1 · 2026-12-12
+
+- Preserve 32-bit RPI task and rejection codes with signed, unsigned and hexadecimal displays. Separate malformed progress, refused operations and explicit task errors.
+- Show task ID and callback activity. Add optional sanitized protocol logging with per-connection request and body counts. Keep exact URL checks and single submission.
+- Add regression coverage for V3.58-style response fields, the first-poll failure sequence, log redaction, HTTP callbacks and message formatting. The original physical failure remains undiagnosed because v0.1.0 discarded its code.
+
 ## 0.1.0 · 2026-12-12
 
 Initial private Windows x64 development and portable builds.

@@ -5,6 +5,7 @@ Run in PowerShell from the repository root with the toolchain described in READM
 ```powershell
 npm.cmd ci --ignore-scripts
 npm.cmd run lint
+npm.cmd test
 npm.cmd run build
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -26,7 +27,21 @@ cargo build --workspace --release --locked
 | Authorization | Wrong peer, invalid path, traversal, query strings, invalid method and old token after server restart |
 | Session | Single direct submission, poll failure and recovery, separate PC and console metrics, uncertain replies, stop with ID, cancel during submission and URL revocation |
 
-## Local results on 2026-12-12
+## v0.1.2 results on 2026-12-12
+
+The query regression first returned 404 on v0.1.1. With v0.1.2 the mock receiver probes the original URL and downloads the complete synthetic package with a query and Range header after a single submission. Additional checks cover HEAD, full GET, invalid ranges, wrong peers, absolute URIs, traversal and token mismatches. The query cannot pick another file. No physical installation was attempted.
+
+The duplicate task regression reproduces a 200, two 206 responses and 527,300 bytes served before an RPI rejection with no new task ID. It verifies that there is no resubmission, polling or stop request for the rejected installation.
+
+All 29 engine tests passed in debug and optimized profiles, along with one desktop test and three frontend tests. Rustfmt, Clippy, TypeScript, Prettier and the frontend build passed.
+
+## v0.1.1 results on 2026-12-12
+
+All 26 engine tests passed in debug and optimized profiles. The desktop logging queue test and all three Node UI tests passed. The UI tests use Node's native TypeScript support. TypeScript, Prettier, Vite, rustfmt and strict workspace Clippy passed. npm audit and the Windows GNU cargo-deny advisory check passed.
+
+The new `engine/src/tests/diagnostics.rs` suite covers signed and unsigned status words, quoted and bare hex, empty and malformed fields, V3.58-style progress and missing-task replies, rejection of an installation or stop, loss of submission confirmation, malformed-poll recovery, callbacks, request ranges, status, bytes and log redaction. The two-poll reproduction uses an illustrative error code. The original code was lost. No physical console or real installation was used for this development run.
+
+## v0.1.0 results on 2026-12-12
 
 Windows x64 GNU debug and optimized builds succeeded. All 15 tests passed under both profiles. Rustfmt, strict Clippy, TypeScript and Prettier passed. npm audit reported zero vulnerabilities and cargo-deny reported advisories OK for the Windows GNU graph. The development and optimized windows opened with WebView2. UI Automation observed the untested console state, package and installation controls and native startup activity. The local release window was visually inspected. No hardware or external installation was attempted.
 

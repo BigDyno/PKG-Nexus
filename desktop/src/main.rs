@@ -10,7 +10,11 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::sync_channel,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{DragDropEvent, Manager, State, WindowEvent};
@@ -34,27 +38,97 @@ struct Model {
     report: Option<Report>,
     entries: VecDeque<Entry>,
     log: Option<PathBuf>,
+    protocol: Option<ProtocolLog>,
     dragging: bool,
 }
 
 type Shared = Arc<Mutex<Model>>;
 
+fn timestamp() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn append(path: &PathBuf, line: &str) -> std::io::Result<()> {
+    let rotate = fs::metadata(path).is_ok_and(|m| m.len() >= 256 * 1024);
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(!rotate)
+        .truncate(rotate)
+        .open(path)?;
+    writeln!(file, "{line}")
+}
+
+// Bound both the disk log and the queue. Never make a package connection wait for disk logging.
+#[derive(Clone)]
+struct ProtocolLog {
+    tx: std::sync::mpsc::SyncSender<String>,
+    failed: Arc<AtomicBool>,
+    dropped: Arc<AtomicU64>,
+}
+impl ProtocolLog {
+    fn new(path: PathBuf) -> Option<Self> {
+        let (tx, rx) = sync_channel::<String>(256);
+        let failed = Arc::new(AtomicBool::new(false));
+        let flag = failed.clone();
+        std::thread::Builder::new()
+            .name("protocol-log".into())
+            .spawn(move || {
+                for line in rx {
+                    if append(&path, &line).is_err() {
+                        flag.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            tx,
+            failed,
+            dropped: Arc::new(AtomicU64::new(0)),
+        })
+    }
+    fn write(&self, line: String) {
+        let dropped = self.dropped.swap(0, Ordering::Relaxed);
+        let marker = if dropped > 0 {
+            format!(" dropped={dropped}")
+        } else {
+            String::new()
+        };
+        if self
+            .tx
+            .try_send(format!("{}{marker} {line}", timestamp()))
+            .is_err()
+        {
+            self.dropped.fetch_add(dropped + 1, Ordering::Relaxed);
+        }
+    }
+}
+
 impl Model {
+    fn log_callback_summary(&mut self, report: &Report) {
+        if let (Some(path), Some(connections)) = (&self.log, report.connections) {
+            let line = format!(
+                "{} CallbackSummary connections={connections} requests={} with_query={} http_404={} body_started={}",
+                timestamp(),
+                report.requests,
+                report.requests_with_query,
+                report.not_found,
+                report.served > 0
+            );
+            if append(path, &line).is_err() {
+                self.log = None;
+            }
+        }
+    }
     fn record(&mut self, event: &str, fault: Option<Fault>) {
-        // Only internal event names and error codes reach either log.
-        let time = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        // The always-on activity log only receives event names and typed faults.
+        let time = timestamp();
         if let Some(path) = &self.log {
-            let rotate = fs::metadata(path).is_ok_and(|m| m.len() >= 256 * 1024);
-            let written = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .append(!rotate)
-                .truncate(rotate)
-                .open(path)
-                .and_then(|mut f| writeln!(f, "{time} {event} {fault:?}"));
+            let written = append(path, &format!("{time} {event} {fault:?}"));
             if written.is_err() {
                 self.log = None
             }
@@ -80,6 +154,7 @@ struct View {
     report: Option<Report>,
     entries: VecDeque<Entry>,
     logging: bool,
+    protocol_available: bool,
 }
 
 #[tauri::command]
@@ -94,6 +169,10 @@ fn snapshot(state: State<Shared>) -> View {
         report: s.report,
         entries: s.entries.clone(),
         logging: s.log.is_some(),
+        protocol_available: s
+            .protocol
+            .as_ref()
+            .is_some_and(|log| !log.failed.load(Ordering::Relaxed)),
     }
 }
 
@@ -108,29 +187,38 @@ struct Settings {
     ip: String,
     port: u16,
     profile: Profile,
+    #[serde(default)]
+    diagnostics: bool,
 }
 impl Settings {
-    fn receiver(&self) -> Result<Receiver> {
-        Receiver::new(
+    fn receiver(&self, log: Option<ProtocolLog>) -> Result<Receiver> {
+        let receiver = Receiver::new(
             self.local.parse().map_err(|_| Fault::Interface)?,
             self.ip.parse().map_err(|_| Fault::Address)?,
             self.port,
             self.profile,
-        )
+        )?;
+        if self.diagnostics
+            && let Some(log) = log
+        {
+            return Ok(receiver.with_diagnostics(move |line| log.write(line)));
+        }
+        Ok(receiver)
     }
 }
 
 #[tauri::command]
 async fn test_connection(state: State<'_, Shared>, settings: Settings) -> Result<Detection> {
-    {
+    let log = {
         let mut s = state.lock().unwrap();
         if s.active || s.testing {
             return Err(Fault::Busy);
         }
         s.testing = true;
         s.record("Testing", None);
-    }
-    let result = async { settings.receiver()?.probe().await }.await;
+        s.protocol.clone()
+    };
+    let result = async { settings.receiver(log)?.probe().await }.await;
     let mut s = state.lock().unwrap();
     s.testing = false;
     match &result {
@@ -218,7 +306,7 @@ fn install(state: State<Shared>, settings: Settings, selection: u32) -> Result<(
             return Err(Fault::NoPackage);
         }
         let package = s.selected.clone().ok_or(Fault::NoPackage)?;
-        let receiver = settings.receiver()?;
+        let receiver = settings.receiver(s.protocol.clone())?;
         s.active = true;
         s.cancel = Some(sender);
         s.report = None;
@@ -236,6 +324,7 @@ fn install(state: State<Shared>, settings: Settings, selection: u32) -> Result<(
             report.stage,
             Stage::Failed | Stage::Stopped | Stage::ReportedComplete
         ) {
+            s.log_callback_summary(&report);
             s.active = false;
             s.cancel = None;
         }
@@ -258,6 +347,9 @@ fn main() {
                 Some(dir.join("diagnostic.log"))
             });
             let mut s = Model {
+                protocol: log
+                    .as_ref()
+                    .and_then(|path| ProtocolLog::new(path.with_file_name("protocol.log"))),
                 log,
                 ..Default::default()
             };
@@ -289,4 +381,25 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Cannot start the PKG Nexus desktop window");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn protocol_log_is_opt_in_and_queue_overflow_is_reported() {
+        let (tx, rx) = sync_channel(1);
+        let log = ProtocolLog {
+            tx,
+            failed: Arc::default(),
+            dropped: Arc::default(),
+        };
+        let model = Model::default();
+        assert!(model.protocol.is_none());
+        log.write("first".into());
+        log.write("second".into());
+        assert!(rx.recv().unwrap().ends_with(" first"));
+        log.write("third".into());
+        assert!(rx.recv().unwrap().ends_with(" dropped=1 third"));
+    }
 }

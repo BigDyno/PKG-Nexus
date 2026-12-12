@@ -7,7 +7,7 @@ if ($LASTEXITCODE) { throw 'Frontend build failed.' }
 cargo build --release --workspace --locked
 if ($LASTEXITCODE) { throw 'Cargo build failed.' }
 
-$name = 'PKG-Nexus-v0.1.0-windows-x64'
+$name = 'PKG-Nexus-v0.1.2-windows-x64'
 $dir = Join-Path 'artifacts' $name
 $zip = "$dir.zip"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -16,7 +16,7 @@ if ((Get-FileHash -LiteralPath $loader).Hash -ne '86545B66CDB0603BC26B626FB9AD61
     throw 'Unexpected loader. Review the WebView2 SDK license and hash.'
 }
 $files = @('target\release\pkg-nexus.exe', $loader, 'LICENSE', 'README.md', 'SECURITY.md',
-    'THIRD-PARTY-NOTICES.md', 'ARCHITECTURE.md', 'TESTING.md', 'THREAT-MODEL.md',
+    'THIRD-PARTY-NOTICES.md', 'ARCHITECTURE.md', 'TESTING.md', 'THREAT-MODEL.md', 'DIAGNOSTICS.md',
     'licenses\WebView2-LICENSE.txt', 'licenses\WebView2-NOTICE.txt')
 Copy-Item -LiteralPath $files -Destination $dir -Force
 $notices = Join-Path $dir 'DEPENDENCY-LICENSES.txt'

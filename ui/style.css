@@ -309,6 +309,23 @@ progress::-webkit-progress-value {
   margin-top: 10px;
   font-size: 13px;
 }
+.callback {
+  color: var(--muted);
+  margin-top: 10px;
+  font-size: 12px;
+}
+.protocol {
+  display: flex;
+  align-items: center;
+  font-weight: 400;
+  margin-right: 8px;
+}
+.protocol input {
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  accent-color: var(--mint);
+}
 .history {
   flex: 1;
   min-height: 124px;

@@ -1,9 +1,10 @@
 {
   "name": "pkg-nexus",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test tests/diagnostics.test.mjs",
     "build": "tsc --noEmit && vite build",
     "format": "prettier --write ui index.html package.json tsconfig.json",
     "lint": "tsc --noEmit && prettier --check ui index.html package.json tsconfig.json",

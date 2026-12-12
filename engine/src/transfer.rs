@@ -26,6 +26,21 @@ pub struct Report {
     pub rate: u64,
     pub progress: Option<Progress>,
     pub fault: Option<Fault>,
+    pub task_id: Option<u64>,
+    /// None before bind, Some(0) if no connection from the configured peer.
+    pub connections: Option<u64>,
+    pub requests: u64,
+    pub requests_with_query: u64,
+    pub not_found: u64,
+}
+
+impl Report {
+    fn sample_requests(&mut self, server: &Server) {
+        self.connections = Some(server.connections());
+        self.requests = server.requests();
+        self.requests_with_query = server.requests_with_query();
+        self.not_found = server.not_found();
+    }
 }
 
 impl Default for Report {
@@ -36,6 +51,11 @@ impl Default for Report {
             rate: 0,
             progress: None,
             fault: None,
+            task_id: None,
+            connections: None,
+            requests: 0,
+            requests_with_query: 0,
+            not_found: 0,
         }
     }
 }
@@ -55,9 +75,19 @@ pub async fn run(
     report.fault = result.err();
     report.stage = match report.fault {
         None => Stage::ReportedComplete,
-        Some(Fault::Cancelled | Fault::CancelUnconfirmed) => Stage::Stopped,
+        Some(Fault::Cancelled | Fault::CancelUnconfirmed | Fault::CancelRejected(_)) => {
+            Stage::Stopped
+        }
         _ => Stage::Failed,
     };
+    receiver.trace.emit(|| {
+        let id=report.task_id.map_or_else(||"none".into(),|n|n.to_string());
+        let connections=report.connections.map_or_else(||"unbound".into(),|n|n.to_string());
+        format!(
+            "session outcome={:?} fault={:?} task_id={id} connections={connections} requests={} with_query={} http_404={} bytes_served={}",
+            report.stage,report.fault,report.requests,report.requests_with_query,report.not_found,report.served
+        )
+    });
     publish(report);
 }
 
@@ -72,7 +102,14 @@ async fn drive(
         _ = &mut *cancel => return Err(Fault::Cancelled),
         result = receiver.probe() => { result?; }
     }
-    let server = Server::start(receiver.local, *receiver.remote.ip(), package).await?;
+    let server = Server::listen(
+        receiver.local,
+        *receiver.remote.ip(),
+        package,
+        receiver.trace.clone(),
+    )
+    .await?;
+    report.connections = Some(0);
     let mut task_id = None;
     let start = Instant::now();
     let mut measured = start;
@@ -81,6 +118,7 @@ async fn drive(
     sample.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut failures = 0;
     report.stage = Stage::Submitting;
+    receiver.trace.emit(|| "install submitting".into());
     publish(*report);
 
     // Retain the pending request across samples. A slow install must never be replayed.
@@ -118,6 +156,7 @@ async fn drive(
                         if bytes > report.served { active = Instant::now(); }
                         report.rate = ((bytes - report.served) as f64 / elapsed) as u64;
                         report.served = bytes;
+                        report.sample_requests(&server);
                         measured = Instant::now();
                         publish(*report);
                     }
@@ -127,6 +166,10 @@ async fn drive(
         match reply {
             Ok(Reply::Accepted(id)) => {
                 task_id = Some(id);
+                report.task_id = Some(id);
+                receiver
+                    .trace
+                    .emit(|| format!("install accepted task_id={id}"));
                 report.stage = Stage::Waiting;
             }
             Ok(Reply::Progress(progress)) => {
@@ -144,11 +187,15 @@ async fn drive(
                 report.fault = None;
                 failures = 0;
             }
-            Err(e) if task_id.is_none() || e == Fault::ConsoleError => break Err(e),
+            Err(e) if task_id.is_none() => {
+                receiver.trace.emit(|| format!("install result={e:?}"));
+                break Err(e);
+            }
+            Err(e @ Fault::ConsoleError(_)) => break Err(e),
             Err(e) => {
                 failures += 1;
                 report.stage = Stage::Reconnecting;
-                report.fault = Some(if matches!(e, Fault::Rejected | Fault::Protocol) {
+                report.fault = Some(if matches!(e, Fault::Rejected) {
                     Fault::ProgressUnavailable
                 } else {
                     e
@@ -158,6 +205,7 @@ async fn drive(
         publish(*report);
     };
     report.served = server.bytes();
+    report.sample_requests(&server);
     drop(server);
     if result != Err(Fault::Cancelled) {
         return result;
@@ -169,10 +217,10 @@ async fn drive(
     report.rate = 0;
     report.fault = None;
     publish(*report);
-    receiver
-        .stop(id)
-        .await
-        .map_err(|_| Fault::CancelUnconfirmed)?;
+    receiver.stop(id).await.map_err(|e| match e {
+        Fault::RejectedCode(code) => Fault::CancelRejected(code),
+        _ => Fault::CancelUnconfirmed,
+    })?;
     Err(Fault::Cancelled)
 }
 

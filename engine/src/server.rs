@@ -1,4 +1,4 @@
-use crate::{Fault, Package, Result};
+use crate::{Fault, Package, Result, diagnostics::Trace};
 use axum::{
     Router,
     body::Body,
@@ -32,6 +32,13 @@ const CONNECTIONS: usize = 12;
 const BLOCK: u64 = 256 * 1024;
 static READ_SLOTS: Semaphore = Semaphore::const_new(CONNECTIONS);
 
+#[derive(Default)]
+struct RequestCounts {
+    total: AtomicU64,
+    with_query: AtomicU64,
+    not_found: AtomicU64,
+}
+
 #[derive(Clone)]
 struct Share {
     package: Package,
@@ -39,6 +46,28 @@ struct Share {
     bytes: Arc<AtomicU64>,
     activity: Arc<AtomicU64>,
     read_failed: Arc<AtomicBool>,
+    trace: Trace,
+    connection: u64,
+    requests: Arc<RequestCounts>,
+}
+
+/// Count body bytes produced for this one-request HTTP connection, including
+/// partial transfers. Drop runs on disconnect, watchdog timeout and revocation.
+struct ConnectionLog {
+    trace: Trace,
+    connection: u64,
+    bytes: Arc<AtomicU64>,
+}
+impl Drop for ConnectionLog {
+    fn drop(&mut self) {
+        self.trace.emit(|| {
+            format!(
+                "package connection={} closed bytes_served={}",
+                self.connection,
+                self.bytes.load(Ordering::Relaxed)
+            )
+        });
+    }
 }
 
 pub(crate) struct Server {
@@ -46,6 +75,8 @@ pub(crate) struct Server {
     bytes: Arc<AtomicU64>,
     task: JoinHandle<()>,
     read_failed: Arc<AtomicBool>,
+    connections: Arc<AtomicU64>,
+    requests: Arc<RequestCounts>,
 }
 impl Drop for Server {
     fn drop(&mut self) {
@@ -53,6 +84,18 @@ impl Drop for Server {
     }
 }
 impl Server {
+    pub fn connections(&self) -> u64 {
+        self.connections.load(Ordering::Relaxed)
+    }
+    pub fn requests(&self) -> u64 {
+        self.requests.total.load(Ordering::Relaxed)
+    }
+    pub fn requests_with_query(&self) -> u64 {
+        self.requests.with_query.load(Ordering::Relaxed)
+    }
+    pub fn not_found(&self) -> u64 {
+        self.requests.not_found.load(Ordering::Relaxed)
+    }
     pub fn bytes(&self) -> u64 {
         self.bytes.load(Ordering::Relaxed)
     }
@@ -63,7 +106,16 @@ impl Server {
             self.task.is_finished().then_some(Fault::Bind)
         }
     }
+    #[cfg(test)]
     pub async fn start(local: Ipv4Addr, peer: Ipv4Addr, package: Package) -> Result<Self> {
+        Self::listen(local, peer, package, Trace::default()).await
+    }
+    pub async fn listen(
+        local: Ipv4Addr,
+        peer: Ipv4Addr,
+        package: Package,
+        trace: Trace,
+    ) -> Result<Self> {
         let mut random = [0; 24];
         getrandom::fill(&mut random).map_err(|_| Fault::Internal)?;
         let token: String = random.iter().map(|v| format!("{v:02x}")).collect();
@@ -77,6 +129,11 @@ impl Server {
         let counter = bytes.clone();
         let read_failed = Arc::new(AtomicBool::new(false));
         let failed = read_failed.clone();
+        let connections = Arc::new(AtomicU64::new(0));
+        let accepted_count = connections.clone();
+        let requests = Arc::new(RequestCounts::default());
+        let request_count = requests.clone();
+        trace.emit(|| "package listening".into());
         let task = tokio::spawn(async move {
             let mut clients = JoinSet::new();
             loop {
@@ -96,11 +153,25 @@ impl Server {
                     }
                     Err(_) => return,
                 };
-                if addr.ip() != peer || clients.len() >= CONNECTIONS {
+                if addr.ip() != peer {
                     continue;
                 }
+                let connection = accepted_count.fetch_add(1, Ordering::Relaxed) + 1;
+                if clients.len() >= CONNECTIONS {
+                    trace.emit(|| format!("package connection={connection} at_limit"));
+                    continue;
+                }
+                trace.emit(|| format!("package connection={connection} accepted"));
                 let activity = Arc::new(AtomicU64::new(0));
+                let log = ConnectionLog {
+                    trace: trace.clone(),
+                    connection,
+                    bytes: activity.clone(),
+                };
                 let state = Share {
+                    trace: trace.clone(),
+                    connection,
+                    requests: request_count.clone(),
                     package: package.clone(),
                     path: path.clone(),
                     bytes: counter.clone(),
@@ -109,6 +180,7 @@ impl Server {
                 };
                 let app = Router::new().fallback(serve).with_state(state);
                 clients.spawn(async move {
+                    let _log = log;
                     let mut builder = http1::Builder::new();
                     builder
                         .keep_alive(false)
@@ -134,6 +206,8 @@ impl Server {
             }
         });
         Ok(Self {
+            connections,
+            requests,
             url,
             bytes,
             task,
@@ -168,9 +242,66 @@ fn interval(s: &str, len: u64) -> Option<(u64, u64)> {
     (start <= end).then_some((start, end))
 }
 
+fn safe_range(req: &Request) -> String {
+    let mut fields = req.headers().get_all(header::RANGE).iter();
+    let Some(field) = fields.next() else {
+        return "none".into();
+    };
+    if fields.next().is_some() {
+        return "multiple".into();
+    }
+    if let Ok(s) = field.to_str()
+        && s.len() <= 48
+        && let Some((unit, pair)) = s.split_once('=')
+        && unit.eq_ignore_ascii_case("bytes")
+        && let Some((a, b)) = pair.trim().split_once('-')
+        && a.bytes().chain(b.bytes()).all(|n| n.is_ascii_digit())
+    {
+        return format!("bytes={a}-{b}");
+    }
+    "invalid".into()
+}
+
 async fn serve(State(share): State<Share>, req: Request) -> Response {
+    share.requests.total.fetch_add(1, Ordering::Relaxed);
+    if req.uri().query().is_some() {
+        share.requests.with_query.fetch_add(1, Ordering::Relaxed);
+    }
+    let response = package_response(&share, &req);
+    if response.status() == StatusCode::NOT_FOUND {
+        share.requests.not_found.fetch_add(1, Ordering::Relaxed);
+    }
+    share.trace.emit(|| {
+        let method = match *req.method() {
+            Method::HEAD => "HEAD",
+            Method::GET => "GET",
+            Method::POST => "POST",
+            Method::PUT => "PUT",
+            Method::DELETE => "DELETE",
+            Method::OPTIONS => "OPTIONS",
+            Method::PATCH => "PATCH",
+            Method::TRACE => "TRACE",
+            Method::CONNECT => "CONNECT",
+            _ => "OTHER",
+        };
+        format!(
+            "package connection={} method={method} range={} path_match={} query_present={} http={}",
+            share.connection,
+            safe_range(&req),
+            req.uri().path() == share.path.as_ref(),
+            req.uri().query().is_some(),
+            response.status().as_u16()
+        )
+    });
+    response
+}
+
+fn package_response(share: &Share, req: &Request) -> Response {
+    // The console can append a query after submission. Only the exact, raw
+    // origin-form path authorizes this handle. Never decode or route by query.
     if req.uri().scheme().is_some()
-        || req.uri().path_and_query().map(|p| p.as_str()) != Some(&share.path)
+        || req.uri().authority().is_some()
+        || req.uri().path() != share.path.as_ref()
     {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -216,7 +347,7 @@ async fn serve(State(share): State<Share>, req: Request) -> Response {
     if head {
         return response.body(Body::empty()).unwrap();
     }
-    let chunks = stream::try_unfold((share, start), move |(s, at)| async move {
+    let chunks = stream::try_unfold((share.clone(), start), move |(s, at)| async move {
         if at > end {
             return Ok::<_, io::Error>(None);
         }

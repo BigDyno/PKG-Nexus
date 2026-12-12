@@ -1,4 +1,4 @@
-use crate::{Fault, Result, interfaces};
+use crate::{Fault, Result, diagnostics::Trace, interfaces};
 use reqwest::{Client, RequestBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ pub struct Receiver {
     pub(crate) remote: SocketAddrV4,
     profile: Profile,
     http: Client,
+    pub(crate) trace: Trace,
 }
 
 fn network(e: reqwest::Error) -> Fault {
@@ -34,24 +35,202 @@ fn network(e: reqwest::Error) -> Fault {
     }
 }
 
-async fn response(req: RequestBuilder) -> Result<Value> {
-    let mut res = req.send().await.map_err(network)?;
-    let status = res.status();
-    let mut data = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(network)? {
-        if data.len() + chunk.len() > 32768 {
-            return Err(Fault::Protocol);
+/// The wire value is a 32-bit status word. Preserve its bits even when RPI
+/// prints it as a negative C int. Serde sends the exact unsigned value to IPC.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct RpiCode(pub u32);
+
+impl std::fmt::Debug for RpiCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "0x{:08X} signed={} unsigned={}",
+            self.0, self.0 as i32, self.0
+        )
+    }
+}
+
+fn parse_code(value: &Value, hex_field: bool) -> Option<u32> {
+    let raw = match value {
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => i,
+            None => {
+                let f = n.as_f64()?;
+                if f.fract() != 0.0 {
+                    return None;
+                }
+                f as i64
+            }
+        },
+        Value::String(s) => {
+            let s = s.trim();
+            let (negative, digits) = if let Some(d) = s.strip_prefix('-') {
+                (true, d)
+            } else {
+                (false, s.strip_prefix('+').unwrap_or(s))
+            };
+            let prefixed = digits
+                .strip_prefix("0x")
+                .or_else(|| digits.strip_prefix("0X"));
+            let body = prefixed.unwrap_or(digits);
+            if body.is_empty() || !body.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let radix = if hex_field || prefixed.is_some() {
+                16
+            } else {
+                10
+            };
+            let magnitude = i64::from_str_radix(body, radix).ok()?;
+            if negative { -magnitude } else { magnitude }
         }
-        data.extend_from_slice(&chunk);
+        _ => return None,
+    };
+    (i32::MIN as i64..=u32::MAX as i64)
+        .contains(&raw)
+        .then_some(raw as u32)
+}
+
+const ERROR_FIELDS: [&str; 4] = ["error", "error_code", "error_code_hex", "error_hex"];
+
+// Some forks include a BGFT word in a sentence. Accept only a complete,
+// unambiguous BGFT token. Never log or return the surrounding text.
+fn field_code(name: &str, value: &Value) -> Option<u32> {
+    if let Some(n) = parse_code(value, name.ends_with("_hex")) {
+        return Some(n);
     }
-    let v = decode(&data)?;
-    if v["status"] == "fail" {
-        return Err(Fault::Rejected);
+    if name != "error" {
+        return None;
     }
-    if !status.is_success() || !v.is_object() {
+    let mut codes = value
+        .as_str()?
+        .split(|c: char| c.is_ascii_whitespace() || "[]():,;".contains(c))
+        .filter(|s| s.len() == 10 && s.as_bytes()[..6].eq_ignore_ascii_case(b"0x8099"))
+        .filter_map(|s| u32::from_str_radix(&s[2..], 16).ok());
+    let first = codes.next()?;
+    codes.all(|next| next == first).then_some(first)
+}
+
+// A valid nonzero status takes priority over an empty or zero companion.
+// Do not turn malformed fields into task failures or expose receiver text.
+fn error_code(v: &Value) -> Result<Option<RpiCode>> {
+    let mut code = None;
+    let mut malformed = false;
+    for name in ERROR_FIELDS {
+        let Some(value) = v.get(name) else { continue };
+        if value.is_null()
+            || (name == "error" && value.as_str().is_some_and(|s| s.trim().is_empty()))
+        {
+            continue;
+        }
+        match field_code(name, value) {
+            Some(0) => {}
+            Some(n) => {
+                if code.is_some_and(|old| old != RpiCode(n)) {
+                    return Err(Fault::Protocol);
+                }
+                code = Some(RpiCode(n));
+            }
+            None if name == "error" && v["status"] == "fail" && value.is_string() => {}
+            None => malformed = true,
+        }
+    }
+    if malformed && code.is_none() {
         return Err(Fault::Protocol);
     }
-    Ok(v)
+    Ok(code)
+}
+
+// Project numeric fields individually, including when the progress parser fails.
+// This keeps conflicting codes available without storing arbitrary JSON.
+fn response_fields(v: &Value) -> String {
+    use std::fmt::Write;
+    let mut fields = String::new();
+    for name in ERROR_FIELDS {
+        if let Some(value) = v.get(name) {
+            match field_code(name, value) {
+                Some(0) => {
+                    let _ = write!(fields, " {name}=0");
+                }
+                Some(n) => {
+                    let _ = write!(fields, " {name}={:?}", RpiCode(n));
+                }
+                None => {
+                    let kind = match value {
+                        Value::Null => "null",
+                        Value::String(s) if s.trim().is_empty() => "empty",
+                        Value::String(_) => "text",
+                        _ => "invalid",
+                    };
+                    let _ = write!(fields, " {name}={kind}");
+                }
+            }
+        }
+    }
+    for name in [
+        "bits",
+        "length_total",
+        "transferred_total",
+        "total",
+        "transferred_bytes",
+        "length",
+        "transferred",
+        "progress_percent",
+        "rest_sec_total",
+        "rest_sec",
+    ] {
+        if let Some(n) = number(&v[name]) {
+            let _ = write!(fields, " {name}={n}");
+        }
+    }
+    fields
+}
+
+async fn response(req: RequestBuilder, op: &'static str, trace: &Trace) -> Result<Value> {
+    let mut http = None;
+    let mut fields = String::new();
+    let result = async {
+        let mut res = req.send().await.map_err(network)?;
+        let status = res.status();
+        http = Some(status.as_u16());
+        let mut data = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(network)? {
+            if data.len() + chunk.len() > 32768 {
+                return Err(Fault::Protocol);
+            }
+            data.extend_from_slice(&chunk);
+        }
+        let v = decode(&data)?;
+        if !v.is_object() {
+            return Err(Fault::Protocol);
+        }
+        if trace.enabled() {
+            fields = response_fields(&v);
+        }
+        if v["status"] == "fail" {
+            return Err(error_code(&v)?.map_or(Fault::Rejected, Fault::RejectedCode));
+        }
+        if !status.is_success() || (op != "status" && v["status"] != "success") {
+            return Err(Fault::Protocol);
+        }
+        if op != "get_task_progress"
+            && op != "status"
+            && let Some(code) = error_code(&v)?
+        {
+            return Err(Fault::RejectedCode(code));
+        }
+        Ok(v)
+    }
+    .await;
+    trace.emit(|| {
+        let status = http.map_or_else(|| "none".into(), |n| n.to_string());
+        let outcome = match &result {
+            Ok(_) => "ok".to_owned(),
+            Err(fault) => format!("{fault:?}"),
+        };
+        format!("rpi op={op} http={status} result={outcome}{fields}")
+    });
+    result
 }
 
 // Older flatZ builds print bare 0x numbers. Convert only tokens outside JSON strings.
@@ -63,11 +242,24 @@ pub(crate) fn decode(input: &[u8]) -> Result<Value> {
     let (mut quoted, mut escaped, mut i) = (false, false, 0);
     while i < input.len() {
         let c = input[i];
-        if !quoted && input[i..].starts_with(b"0x") {
+        if !quoted && (input[i..].starts_with(b"0x") || input[i..].starts_with(b"0X")) {
+            if i > 0
+                && !matches!(
+                    input[i - 1],
+                    b':' | b'[' | b',' | b'-' | b' ' | b'\n' | b'\t' | b'\r'
+                )
+            {
+                return Err(Fault::Protocol);
+            }
             let digits = input[i + 2..]
                 .iter()
                 .take_while(|v| v.is_ascii_hexdigit())
                 .count();
+            if let Some(next) = input.get(i + 2 + digits)
+                && !matches!(next, b',' | b']' | b'}' | b' ' | b'\n' | b'\r' | b'\t')
+            {
+                return Err(Fault::Protocol);
+            }
             let hex =
                 std::str::from_utf8(&input[i + 2..i + 2 + digits]).map_err(|_| Fault::Protocol)?;
             let n = u64::from_str_radix(hex, 16).map_err(|_| Fault::Protocol)?;
@@ -90,8 +282,8 @@ pub(crate) fn decode(input: &[u8]) -> Result<Value> {
 
 fn number(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| {
-        let s = v.as_str()?;
-        if let Some(hex) = s.strip_prefix("0x") {
+        let s = v.as_str()?.trim();
+        if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
             u64::from_str_radix(hex, 16).ok()
         } else {
             s.parse().ok()
@@ -108,11 +300,8 @@ pub struct Progress {
 
 impl Progress {
     pub(crate) fn parse(v: &Value) -> Result<Self> {
-        if let Some(error) = v.get("error")
-            && !error.is_null()
-            && number(error) != Some(0)
-        {
-            return Err(Fault::ConsoleError);
+        if let Some(code) = error_code(v)? {
+            return Err(Fault::ConsoleError(code));
         }
         let field = |names: &[&str]| names.iter().find_map(|k| number(&v[*k]));
         let received = field(&["transferred_total", "transferred_bytes", "transferred"]);
@@ -173,23 +362,25 @@ impl Receiver {
             remote,
             profile,
             http,
+            trace: Trace::default(),
         })
+    }
+    /// Called only with sanitized protocol summaries. The sink must not block.
+    pub fn with_diagnostics(mut self, sink: impl Fn(String) + Send + Sync + 'static) -> Self {
+        self.trace = Trace::new(sink);
+        self
     }
 
     fn url(&self, op: &str) -> String {
         format!("http://{}/api/{op}", self.remote)
     }
 
-    async fn post(&self, op: &str, payload: Value) -> Result<Value> {
+    async fn post(&self, op: &'static str, payload: Value) -> Result<Value> {
         let mut req = self.http.post(self.url(op)).json(&payload);
         if op == "install" {
             req = req.timeout(Duration::from_secs(45))
         }
-        let v = response(req).await?;
-        if v["status"] != "success" {
-            return Err(Fault::Protocol);
-        }
-        Ok(v)
+        response(req, op, &self.trace).await
     }
 
     pub async fn probe(&self) -> Result<Detection> {
@@ -202,7 +393,8 @@ impl Receiver {
         }
         let mut version = None;
         if self.profile == Profile::Rawblue
-            && let Ok(info) = response(self.http.get(self.url("status"))).await
+            && let Ok(info) =
+                response(self.http.get(self.url("status")), "status", &self.trace).await
         {
             version = ["version", "rpi_version"].iter().find_map(|k| {
                 let x = &info[*k];
@@ -229,7 +421,7 @@ impl Receiver {
             .post("install", json!({"type":"direct","packages":[url]}))
             .await
             .map_err(|e| {
-                if e == Fault::Rejected {
+                if matches!(e, Fault::Rejected | Fault::RejectedCode(_)) {
                     e
                 } else {
                     Fault::UnknownSubmission
@@ -240,11 +432,13 @@ impl Receiver {
             .ok_or(Fault::UnknownSubmission)
     }
     pub(crate) async fn progress(&self, id: u64) -> Result<Progress> {
-        Progress::parse(
-            &self
-                .post("get_task_progress", json!({"task_id":id}))
-                .await?,
-        )
+        let result = self
+            .post("get_task_progress", json!({"task_id":id}))
+            .await
+            .and_then(|v| Progress::parse(&v));
+        self.trace
+            .emit(|| format!("progress task_id={id} result={result:?}"));
+        result
     }
     pub(crate) async fn stop(&self, id: u64) -> Result<()> {
         self.post("stop_task", json!({"task_id":id}))
