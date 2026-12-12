@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 · 2026-12-12
+
+- Add category symbols and local fallbacks. Reuse available base-game art independently for update and DLC thumbnails and backgrounds.
+- Enlarge current speed, label the stepped 60-second graph and retain package identity with completion statistics.
+- Add row actions, read-only details, clipboard writes and queue-scoped Explorer selection. Remember valid bounds and maximization.
+- Preserve transfer, validation, scanning and progression behavior. No dependency changes.
+
 ## 0.4.0 · 2026-12-12
 
 - Introduce Precision Dark, a new SVG mark and native multi-size Windows icon, compact console, grouped settings and collapsible diagnostics.

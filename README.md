@@ -1,10 +1,10 @@
-# PKG Nexus v0.4.0
+# PKG Nexus v0.4.1
 
 A Windows x64 LAN sender for legally owned, single-file PS4 packages and homebrew. A compatible Remote Package Installer (RPI) must already be running on the console. The v0.1.2 baseline completed a physical transfer with rawblue33 V3.58. The v0.2.1 queue also completed a physical two-package automatic transfer with V3.58. The same transfer engine is used here.
 
 ## Run
 
-1. Extract the entire `artifacts/PKG-Nexus-v0.4.0-windows-x64.zip` into a writable user folder. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Windows 10/11 x64 with the Evergreen WebView2 Runtime is the intended environment. The ZIP is unsigned.
+1. Extract the entire `artifacts/PKG-Nexus-v0.4.1-windows-x64.zip` into a writable user folder. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Windows 10/11 x64 with the Evergreen WebView2 Runtime is the intended environment. The ZIP is unsigned.
 2. Start `pkg-nexus.exe` as a normal user. Choose the PC interface that shares a trusted private IPv4 subnet with the PS4.
 3. Select rawblue33 (default 12801) or Classic (default 12800), enter the PS4 IP, and use the actual port shown by the receiver. Click **Test connection**. This performs a read-only lookup. A successful probe establishes API compatibility for that call only.
 4. Choose **Add files** or drop files to append them. **Scan folder** and dropped folders open a results list. Enable **Include subfolders when scanning** in Settings first if needed. Review the matches, select the packages and choose **Add selected**. Scans run only on request. The queue shows filename, size, header validation, content ID and a title ID when recognizable.
@@ -19,6 +19,8 @@ The console panel shows **Verified** with the local time of the last successful 
 ## Precision Dark
 
 Expand **Console** to edit the destination. **Settings** groups connection fields, manual or experimental automatic progression, recursive scanning, notifications and session-only protocol logging. **Open log folder** opens local app data. Click **Activity** to expand recent diagnostics.
+
+Right-click a package or press Shift+F10 on its row. Use the arrows or Tab to choose an action and Escape to dismiss. Copy the displayed filename or validated title ID, inspect details, reveal the file in Explorer or remove an inactive row. Details show current artwork sources. An unread background may change when the transfer starts. Window size, position and maximization persist across launches.
 
 The queue displays available embedded titles, categories, versions and icons. Hover over a package for the full filename and IDs. The grip accepts dragging or arrow keys. The active view shows a rolling PC speed graph and console progress separately. See [Design system](DESIGN-SYSTEM.md) and [Embedded metadata](EMBEDDED-METADATA.md) for limits.
 

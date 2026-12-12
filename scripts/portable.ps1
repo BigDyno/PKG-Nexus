@@ -7,7 +7,7 @@ if ($LASTEXITCODE) { throw 'Frontend build failed.' }
 cargo build --release --workspace --locked
 if ($LASTEXITCODE) { throw 'Cargo build failed.' }
 
-$name = 'PKG-Nexus-v0.4.0-windows-x64'
+$name = 'PKG-Nexus-v0.4.1-windows-x64'
 $dir = Join-Path 'artifacts' $name
 $zip = "$dir.zip"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null

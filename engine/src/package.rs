@@ -283,6 +283,10 @@ impl PackageRef {
     pub fn metadata(&self) -> &Metadata {
         &self.meta
     }
+    /// Authorized source for the desktop's queue-scoped folder action.
+    pub fn source_path(&self) -> &Path {
+        &self.path
+    }
     pub fn reopen(&self) -> Result<Package> {
         let p = Package::open(&self.path)?;
         if self.fingerprint != p.fingerprint || self.meta.size != p.meta.size {

@@ -1,5 +1,22 @@
-import { titleOf, phase, resetsCheck, toggle } from "./presentation";
-import { PackageLabel, Thumb, useHero } from "./artwork";
+import {
+  average,
+  artSource,
+  canRemove,
+  copyField,
+  titleId,
+  titleOf,
+  phase,
+  resetsCheck,
+  toggle,
+} from "./presentation";
+import {
+  Badge,
+  cache,
+  useArtwork,
+  PackageLabel,
+  Thumb,
+  useHero,
+} from "./artwork";
 import { Parcel, Trace } from "./visuals";
 import mark from "../branding/nexus.svg";
 import {
@@ -310,6 +327,142 @@ function ActiveProgress({ name }: { name: string }) {
     </>
   );
 }
+type Popup = { id: number; x: number; y: number; details: boolean };
+function PackagePopup({
+  row,
+  active,
+  popup,
+  close,
+  details,
+  notify,
+  remove,
+}: {
+  row: Row;
+  active: number | null;
+  popup: Popup;
+  close: () => void;
+  details: () => void;
+  notify: (text: string) => void;
+  remove: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [location, locate] = useState("Loading…");
+  const { id, meta, status: state, fault } = row;
+  const tid = titleId(meta.content_id);
+  const art = useArtwork(id),
+    own = cache.own(id);
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    if (popup.details)
+      void invoke<string>("package_folder", { id, open: false }).then(
+        locate,
+        () => locate("Unavailable"),
+      );
+    else {
+      el.style.left =
+        Math.max(6, Math.min(popup.x, innerWidth - el.offsetWidth - 6)) + "px";
+      el.style.top =
+        Math.max(6, Math.min(popup.y, innerHeight - el.offsetHeight - 6)) +
+        "px";
+    }
+    return () => el.close();
+  }, [id, popup]);
+  function copy(text: string) {
+    void copyField(text, (t) => navigator.clipboard.writeText(t)).then(notify);
+    close();
+  }
+  function open() {
+    void invoke("package_folder", { id, open: true }).catch(() =>
+      notify("Cannot open folder · Check file or share availability"),
+    );
+    close();
+  }
+  const invalid =
+    typeof fault === "string" &&
+    ["FileAccess", "Changed", "FileType", "Header"].includes(fault);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={popup.details ? "Package details" : "Package actions"}
+      className={popup.details ? "details" : "popup"}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === dialog.current) close();
+      }}
+      onKeyDown={(e) => {
+        if (popup.details || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+        e.preventDefault();
+        const buttons = Array.from(
+          e.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"),
+        );
+        buttons[
+          (buttons.indexOf(document.activeElement as HTMLButtonElement) +
+            (e.key === "ArrowDown" ? 1 : -1) +
+            buttons.length) %
+            buttons.length
+        ].focus();
+      }}
+    >
+      {popup.details ? (
+        <>
+          <div className="line">
+            <Thumb art={art} />
+            <div className="grow">
+              <small>Package details</small>
+              <strong>{titleOf(meta.name, art)}</strong>
+            </div>
+            <Badge art={art} />
+          </div>
+          <dl>
+            {Object.entries({
+              "Friendly title": art?.title,
+              Filename: meta.name,
+              "Title ID": tid,
+              "Content ID": meta.content_id,
+              Version: art?.version,
+              Size: bytes(meta.size),
+              Validation: invalid ? "Recheck failed" : "Passed at intake",
+              Transfer: status[state],
+              "Source folder": location,
+              Thumbnail: artSource(own.icon, art?.icon),
+              Background: artSource(own.backdrop, art?.backdrop),
+            }).map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value || "Unavailable"}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="line">
+            <button onClick={open}>Open containing folder</button>
+            <span className="spacer" />
+            <button className="primary" onClick={close}>
+              Close
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <button onClick={open}>Open containing folder</button>
+          <button onClick={() => copy(meta.name)}>Copy filename</button>
+          {tid && <button onClick={() => copy(tid)}>Copy title ID</button>}
+          <button onClick={details}>View package details</button>
+          <button
+            className="danger"
+            disabled={!canRemove(id, active)}
+            onClick={() => {
+              close();
+              remove();
+            }}
+          >
+            Remove from queue
+          </button>
+        </>
+      )}
+    </dialog>
+  );
+}
 const List = memo(function List({
   rows,
   active,
@@ -324,6 +477,14 @@ const List = memo(function List({
   edit: (op: unknown) => void;
 }) {
   const [over, hover] = useState<number | null>(null);
+  const [popup, pop] = useState<Popup | null>(null);
+  const row = popup && rows.find((r) => r.id === popup.id);
+  const [notice, notify] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => notify(""), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const movable = rows.filter((x) => x.id !== active);
   const move = (id: number, target: number) => {
     if (target && target !== id && target !== active)
@@ -331,6 +492,24 @@ const List = memo(function List({
   };
   return (
     <div className="list">
+      {notice && (
+        <div role="status" className="toast">
+          {notice}
+        </div>
+      )}
+      {popup && row && (
+        <PackagePopup
+          key={String(popup.details)}
+          popup={popup}
+          row={row}
+          active={active}
+          details={() => pop({ ...popup, details: true })}
+          close={() => pop(null)}
+          notify={notify}
+          remove={() => edit({ Remove: [row.id] })}
+        />
+      )}
+
       <div className="columns head">
         <input
           aria-label="Select all inactive packages"
@@ -356,6 +535,22 @@ const List = memo(function List({
         return (
           <div
             data-id={id}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              pop({ id, x: e.clientX, y: e.clientY, details: false });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                e.preventDefault();
+                const rect = e.currentTarget.getBoundingClientRect();
+                pop({
+                  id,
+                  x: rect.left + 64,
+                  y: rect.top + 14,
+                  details: false,
+                });
+              }
+            }}
             key={id}
             className={
               "columns item " +
@@ -508,15 +703,21 @@ function App() {
   const [selected, select] = useState(new Set<number>());
   const [preview, previewSet] = useState<Preview[]>([]);
   const rev = useRef<number | null>(null);
+  const lastActive = useRef<number | null>(null);
   const tick = useRef(0);
   const scanId = useRef(-1);
   const active = view?.active ?? null;
   const r = view?.report,
     p = r?.progress,
     c = view?.counts;
-  const hero = useHero(active);
+  const [last, setLast] = useState<number | null>(null);
   const current = rows.find((x) => x.id === active),
     blocked = rows.find((x) => x.id === view?.blocked);
+  const recent = rows.find(
+    (x) => x.id === last && x.status === "ReportedComplete",
+  );
+  const focus = current ?? blocked ?? recent;
+  const hero = useHero(active, focus?.id ?? null);
   const locked = !loaded || !!active || !!view?.paused || testing || busy;
   const ready =
     settings.ip &&
@@ -555,6 +756,16 @@ function App() {
     if (next.rows) {
       const data = next.rows;
       rev.current = next.revision;
+      cache.sync(data);
+      const done = data.filter((row) => row.status === "ReportedComplete");
+      const latest = done.find((row) => row.id === lastActive.current);
+      setLast(
+        (prev) =>
+          latest?.id ??
+          (done.some((row) => row.id === prev)
+            ? prev
+            : (done.at(-1)?.id ?? null)),
+      );
       show(data);
       select(
         (prev) =>
@@ -565,6 +776,7 @@ function App() {
           ),
       );
     }
+    lastActive.current = next.active;
     setView(next);
     if (next.results && scanId.current !== next.scan_id) {
       const data = await invoke<Preview[]>("results", { id: next.scan_id });
@@ -648,6 +860,14 @@ function App() {
   const stats = view?.summary;
   const complete =
     !!stats && stats.completed > 0 && stats.completed === stats.total;
+  const summary = !active && stats && stats.completed > 0 ? stats : null;
+  const avg = summary && average(summary.finished_bytes, summary.finished_ms);
+  const issues = rows.filter(
+    (x) =>
+      x.status === "Failed" ||
+      x.status === "Uncertain" ||
+      (x.status === "Skipped" && x.fault && x.fault !== "Cancelled"),
+  ).length;
   const stateName = phase(
     !!active,
     blocked && status[blocked.status],
@@ -768,7 +988,7 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small className="version">v0.4.0</small>
+        <small className="version">v0.4.1</small>
         <span className="spacer" />
         <span className="lan">
           <Icon name="shield" />
@@ -1030,14 +1250,14 @@ function App() {
         )}
       </section>
       <section className={"transfer " + (active ? "live" : "")}>
-        {active && (
+        {focus && (
           <div className="backdrop">
-            <img alt="" src={hero?.backdrop || hero?.icon || mark} />
+            <img alt="" src={hero?.backdrop || mark} />
           </div>
         )}
         <div className="line now">
-          {active ? <Thumb art={hero} /> : <Icon name="activity" />}
-          <div className="grow" role="status">
+          {focus ? <Thumb art={hero} /> : <Icon name="activity" />}
+          <div className="grow" role="status" title={focus?.meta.name}>
             <small>
               {active
                 ? r
@@ -1049,15 +1269,25 @@ function App() {
                     ? "Queue stopped"
                     : view?.paused
                       ? "Verify on PS4"
-                      : "Transfer"}
+                      : summary
+                        ? "Transfer reported complete"
+                        : "Transfer"}
+              {focus && (
+                <>
+                  {" "}
+                  · <Badge art={hero} />
+                  {hero?.version && " · v" + hero.version}
+                </>
+              )}
             </small>
             <strong>
               {current
                 ? titleOf(current.meta.name, hero)
                 : blocked
-                  ? stateName + " · " + blocked.meta.name
+                  ? stateName + " · " + titleOf(blocked.meta.name, hero)
                   : complete
-                    ? "Transfer reported complete · Verify on PS4"
+                    ? (recent ? titleOf(recent.meta.name, hero) + " · " : "") +
+                      "Verify installation on PS4"
                     : view?.paused
                       ? stateName
                       : !rows.length
@@ -1133,17 +1363,16 @@ function App() {
             <b>{(Math.floor(pct * 10) / 10).toFixed(1)}%</b>
           </div>
         )}
-        {(!!active || complete) && (
+        {(!!active || summary) && (
           <div className="metrics">
             <Metric
-              label={complete ? "Average speed" : "PC speed · 5s"}
+              label={summary ? "Average speed" : "PC speed · 5s"}
               value={
-                complete
-                  ? speed(
-                      (1000 * stats.finished_bytes) /
-                        Math.max(1, stats.finished_ms),
-                    )
-                  : r
+                summary
+                  ? avg
+                    ? speed(avg)
+                    : "—"
+                  : r && Number.isFinite(r.rate)
                     ? speed(r.rate)
                     : "—"
               }
@@ -1154,9 +1383,13 @@ function App() {
             <Metric
               label="Elapsed"
               value={duration(
-                Math.floor(
-                  (complete ? stats.finished_ms : (r?.elapsed_ms ?? 0)) / 1000,
-                ),
+                summary
+                  ? summary.finished_ms
+                    ? Math.floor(summary.finished_ms / 1000)
+                    : null
+                  : r
+                    ? Math.floor(r.elapsed_ms / 1000)
+                    : null,
               )}
             />
             {active && (
@@ -1172,19 +1405,22 @@ function App() {
                 />
               </>
             )}
-            {complete && (
+            {summary && (
               <>
                 <Metric
                   label="Transferred"
-                  value={bytes(stats.finished_bytes)}
+                  value={bytes(summary.finished_bytes)}
                 />
                 <Metric
                   label="Completed"
-                  value={stats.completed + " / " + stats.total}
+                  value={summary.completed + " / " + summary.total}
                 />
               </>
             )}
           </div>
+        )}
+        {!active && issues > 0 && (
+          <small className="bad">Failed or uncertain · {issues}</small>
         )}
         {r && r.connections != null && (
           <small className="callback">

@@ -1,5 +1,8 @@
 :root {
   color-scheme: dark;
+  --steel: #7db5e8;
+  --violet: #b5a1e5;
+  --champagne: #d9b77d;
   --bg: #0c1017;
   --panel: #121822;
   --raised: #1c2735;
@@ -474,7 +477,7 @@ dialog {
   animation: rise 0.2s;
 }
 .generic {
-  padding: 6px;
+  padding: 2px;
 }
 .file strong {
   font-size: 13.5px;
@@ -625,8 +628,106 @@ dialog {
   white-space: nowrap;
 }
 .metrics > div:first-child strong {
-  font-size: 20px;
+  font-size: 24px;
   color: var(--mint);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.badge svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.badge.gd {
+  color: var(--mint);
+}
+.badge.gp {
+  color: var(--steel);
+}
+.badge.ac {
+  color: var(--violet);
+}
+.popup {
+  position: fixed;
+  margin: 0;
+  padding: 5px;
+  width: 215px;
+  background: #161f2b;
+}
+.popup::backdrop {
+  background: transparent;
+}
+.popup button {
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+  justify-content: flex-start;
+}
+.popup button:hover:enabled,
+.popup button:focus-visible {
+  background: var(--hover);
+}
+.popup button.danger {
+  border-top: 1px solid var(--line);
+  color: var(--error);
+}
+.details dl > div {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+  font-size: 13px;
+}
+.details dt {
+  color: var(--muted);
+}
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.toast {
+  position: fixed;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--raised);
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  z-index: 10;
+}
+.chart {
+  flex: 1;
+  position: relative;
+  font-size: 10px;
+  color: #bacbdb;
+  min-width: 90px;
+}
+.scale {
+  display: flex;
+  justify-content: space-between;
+}
+.half {
+  position: absolute;
+  top: 50%;
+  left: 0;
+}
+.chart .trace {
+  display: block;
+  margin-left: 24px;
+  width: calc(100% - 24px);
+  height: 34px;
 }
 .trace {
   width: 22%;
@@ -771,7 +872,7 @@ time {
     font-size: 13px;
   }
   .metrics > div:first-child strong {
-    font-size: 16px;
+    font-size: 19px;
   }
   .thumbnail {
     width: 40px;

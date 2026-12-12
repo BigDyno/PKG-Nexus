@@ -27,6 +27,16 @@ cargo build --workspace --release --locked
 | Authorization | Wrong peer, invalid path, traversal, query strings, invalid method and old token after server restart |
 | Session | Single direct submission, poll failure and recovery, separate PC and console metrics, uncertain replies, stop with ID, cancel during submission and URL revocation |
 
+## v0.4.1 validation on 2026-12-12
+
+14 Node tests, 56 engine tests and 6 regular desktop tests passed. Both Rust profiles passed. The separate Windows taskbar smoke test accepted 10%, 50%, 100% and clear. Total 77 distinct tests. Windows did not grant file symlink privilege. Junction checks ran. TypeScript, Prettier, Vite, rustfmt, strict Clippy, debug and release builds, npm audit and Windows GNU cargo-deny advisories passed. See TEST-RESULTS.txt.
+
+New checks cover independent artwork slots, exact and ambiguous matches, session retention and eviction, labels and defaults, copy success and denial, removal policy, stepped scale, average availability, invalid IDs and paths, old settings, invalid bounds and changes in scale.
+
+The optimized Windows app loaded four synthetic files through the native picker and exercised reordering at 1040×750. The initial automation attempt timed out finding the picker. The retry succeeded. A separate compiled development window used a local fixture adapter and isolated identifier. Captures include empty, related and unrelated rows, embedded and fallback identities, active base and update, completed, failed, cancelled, uncertain, settings, diagnostics, menu, details, minimum and maximized views. Normal relaunch preserved the 1004×771 client area at outer position (120,100). Maximized relaunch produced a 1920×1009 client area. This was one physical display configuration. The UI fixture adapter and synthetic packages are excluded from release archives.
+
+Manual follow-up should cover Explorer selection on local and trusted UNC storage, disconnecting a share, real clipboard policy, mixed-DPI displays, monitor removal and a large queue. Physical receiver work requires explicit authorization.
+
 ## v0.4.0 validation on 2026-12-12
 
 All 56 engine tests and five noninteractive desktop tests passed in debug and release. The interactive Windows taskbar test ran separately and passed. Eight Node tests passed, for 70 distinct tests. TypeScript, Prettier, rustfmt, Clippy with warnings denied, Vite, both workspace builds and advisory checks passed. The existing Windows file symlink subcase lacked creation privileges. The directory junction case ran.

@@ -1,33 +1,40 @@
 import { useEffect, useState } from "react";
-import { graph, sample, type Point } from "./presentation";
+import { graph, scale, sample, type Point } from "./presentation";
 export function Trace({ ms, rate }: { ms: number; rate: number }) {
   const [points, set] = useState<Point[]>([]);
   useEffect(() => {
     set((prev) => sample(prev, ms, rate));
   }, [ms, rate]);
   return (
-    <svg
-      className="trace"
-      role="img"
-      aria-label="PC throughput over the last 60 seconds"
-      viewBox="0 0 300 50"
-      preserveAspectRatio="none"
-    >
-      <path
-        d="M0 5H300M0 25H300M0 46H300"
-        stroke="currentColor"
-        opacity=".18"
-        strokeDasharray="3 4"
-      />
-      <path
-        d={graph(points)}
-        stroke="currentColor"
-        fill="none"
-        vectorEffect="non-scaling-stroke"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <div className="chart">
+      <div className="scale">
+        <span>{scale(points)} MiB/s</span>
+        <span>60 s</span>
+      </div>
+      <span className="half">{scale(points) / 2}</span>
+      <svg
+        className="trace"
+        role="img"
+        aria-label="PC throughput over the last 60 seconds"
+        viewBox="0 0 300 50"
+        preserveAspectRatio="none"
+      >
+        <path
+          d="M0 5H300M0 25H300M0 46H300"
+          stroke="currentColor"
+          opacity=".3"
+          strokeDasharray="3 4"
+        />
+        <path
+          d={graph(points)}
+          stroke="currentColor"
+          fill="none"
+          vectorEffect="non-scaling-stroke"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
   );
 }
 export function Parcel() {

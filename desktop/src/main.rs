@@ -364,6 +364,51 @@ async fn artwork(
     .map_err(|_| Fault::Internal)
 }
 
+fn folder_source(queue: &Queue, id: u64) -> Result<nexus_engine::PackageRef> {
+    let source = queue.preview_source(id).ok_or(Fault::NoPackage)?;
+    nexus_engine::check_path(source.source_path())?;
+    Ok(source)
+}
+
+#[tauri::command]
+async fn package_folder(state: State<'_, Shared>, id: u64, open: bool) -> Result<String> {
+    let source = folder_source(&state.lock().unwrap().queue, id)?;
+    let folder = source
+        .source_path()
+        .parent()
+        .ok_or(Fault::FileType)?
+        .to_owned();
+    if open {
+        let _slot = FOLDER_SLOT.try_acquire().map_err(|_| Fault::Busy)?;
+        tokio::task::spawn_blocking(move || {
+            let _guard = _slot;
+            let _file = source.reopen()?;
+            let windows = std::env::var_os("SystemRoot").ok_or(Fault::Settings)?;
+            std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+                .arg("/select,")
+                .arg(source.source_path())
+                .spawn()
+                .map_err(|_| Fault::FileAccess)?;
+            Ok::<_, Fault>(())
+        })
+        .await
+        .map_err(|_| Fault::Internal)??;
+    }
+    Ok(folder.to_string_lossy().into_owned())
+}
+static FOLDER_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+#[cfg(test)]
+#[test]
+fn explorer_requires_authorized_existing_source() {
+    assert!(matches!(
+        folder_source(&Queue::default(), u64::MAX),
+        Err(Fault::NoPackage)
+    ));
+    let temp = tempfile::tempdir().unwrap();
+    assert!(nexus_engine::PackageRef::inspect(&temp.path().join("gone.pkg")).is_err());
+    assert!(nexus_engine::check_path(&temp.path().join("../escape.pkg")).is_err());
+}
+
 #[tauri::command]
 fn show_logs(app: tauri::AppHandle) -> Result<()> {
     let dir = app
@@ -655,11 +700,21 @@ fn main() {
                 log,
                 ..Default::default()
             };
+            if let (Some(placement),Some(window))=(s.prefs.window,app.get_webview_window("main")){
+                let _=placement.restore(&window);
+            }
             s.record("Ready", None);
             app.manage(Arc::new(Mutex::new(s)));
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event,WindowEvent::Moved(_)|WindowEvent::Resized(_)|WindowEvent::CloseRequested{..})
+                && let Some(state)=window.try_state::<Shared>() {
+                let previous=state.lock().unwrap().prefs.window;
+                if let Ok(position)=settings::Placement::capture(window,previous){
+                    state.lock().unwrap().prefs.window=position;
+                }
+            }
             if let WindowEvent::CloseRequested{api,..}=event{
                 let shared=window.state::<Shared>().inner().clone();
                 let mut s=shared.lock().unwrap();
@@ -673,10 +728,10 @@ fn main() {
                         let answer=rfd::MessageDialog::new().set_parent(&window).set_title("Close PKG Nexus?")
                             .set_description("Closing stops package sharing and may interrupt the console’s download. The queue will be lost. Close anyway?")
                             .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show();
-                        if answer==rfd::MessageDialogResult::Yes{let _=window.destroy();}
+                        if answer==rfd::MessageDialogResult::Yes{shared.lock().unwrap().save();let _=window.destroy();}
                         shared.lock().unwrap().confirming=false;
                     });
-                }
+                } else {s.save();}
             }
             if let WindowEvent::DragDrop(drag) = event {
                 let state = window.state::<Shared>();
@@ -691,7 +746,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot,artwork,show_logs,
+            snapshot,artwork,package_folder,show_logs,
             adapters,
             test_connection,
             choose,

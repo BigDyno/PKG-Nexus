@@ -1,28 +1,19 @@
-# PKG Nexus v0.4.0 · Precision Dark
+# PKG Nexus v0.4.1 · Precision Polish
 
-12 December 2026 · Windows x64 · local v0.2.2 checkpoint `d58d548`. The existing v0.2.2 portable ZIP remains available for rollback. Performance work is deferred.
+12 December 2026 · Windows x64 · Local baseline a408791. The v0.4.0 portable ZIP is preserved. Performance work remains deferred.
 
-## Experience
+## What changed
 
-An original folded N connects the window icon, header and package fallback. The console expands inline. A settings dialog groups preferences and gives access to the local diagnostic folder. The queue keeps compact thumbnails, friendly titles, original filenames, category and version, selection and reorder controls. Progress, speed, estimated time and byte counters share the active panel. A bounded 60-second SVG trace uses existing PC speed reports. Completion shows aggregate transfer results. No installation claim is inferred.
+Compact labels combine a controller for base games (gd), an arrow for updates (gp), a plus for DLC (ac) and a neutral package for unknown data. The champagne homebrew SVG is reserved because the existing metadata cannot reliably classify homebrew. See [Design system](DESIGN-SYSTEM.md).
 
-## Engineering scope
+Thumbnails and backgrounds independently prefer own art, then compatible queued and session bases, then local branding. Strict content ID checks and ambiguity rejection can leave valid relatives unmatched. No extra package reads discover matches. Eviction or a later background can remove a match. Limits remain 96 thumbnail results and one background. See [Preview rules](EMBEDDED-METADATA.md).
 
-The RPI client, server, transfer controller, package validation, scanner and diagnostics implementations are byte-identical to the checkpoint. The only queue change is a read-only ID lookup for an existing reference. The engine exports the new preview module. The desktop adds a single-worker preview command and fixed log-folder action. CSP and Tauri permissions remain unchanged. Previews are independent of the transfer decision.
+The dashboard labels a stepped 60-second trace, enlarges the five-second rate and retains completed package identity with aggregate statistics. Receiver completion still requires verification on PS4. Right-click or Shift+F10 opens details, copy, Explorer and protected removal actions. Window preferences preserve normal size, location and maximization with work-area checks.
 
-The png and base64 crates were already locked and are now direct dependencies to decode bounded images, re-encode pixels and send local data URLs. No new dependency versions, UI framework, chart package, service, telemetry or database were introduced. See [Embedded metadata](EMBEDDED-METADATA.md) and [Security](SECURITY.md).
+## Scope and verification
 
-## Verification and limitations
+Only engine/src/package.rs gained a borrowed source-path accessor. RPI, HTTP, transfer, preview parser, validation behavior, diagnostics, queue and scanner remain unchanged. Desktop main and settings implement ID resolution, Explorer revalidation and backward-compatible placement. No new dependencies, privilege grants, services or public releases.
 
-All 70 distinct tests passed, including a separate native Windows taskbar test. Both build profiles and both dependency advisory checks passed. See [Testing](TESTING.md) for the visual matrix, synthetic fixtures, scaling overrides and unavailable file symlink privilege.
+All 77 distinct tests passed. See [Testing](TESTING.md) for Windows captures, profile and advisory checks, the unavailable symlink privilege and physical checks still needed. No console was contacted. The unsigned build needs WebView2. With authorization, test a related base, update and DLC on V3.58 in both queue modes. Check taskbar clearing, cancellation, late callbacks, independent artwork, transfer totals and actual installation on the console.
 
-No physical receiver or real installation was used. Artwork testing used synthetic packages. Only supported plaintext entries are read. Missing, unsupported or malformed previews fall back locally. Storage calls can stall on unavailable UNC shares and preview eviction can cause a later targeted read. Large queues and moving between physical monitors need further hardware validation. The unsigned build requires WebView2.
-
-With explicit authorization, test a known package with readable artwork alongside a package without previews on V3.58. Compare manual and experimental automatic progression, PC and receiver metrics, the taskbar, notifications, cancellation and late callbacks. Verify actual installation separately on the console.
-
-## Local artifacts
-
-- `artifacts/PKG-Nexus-v0.4.0-windows-x64.zip` contains the portable executable, loader, licenses and documentation.
-- `artifacts/PKG-Nexus-v0.4.0-source.zip` contains the working source, tests, manifests, lockfiles, scripts and documentation.
-- Separate branding and screenshot ZIPs contain the review assets.
-- Each application ZIP has a SHA-256 sidecar and an internal SHA256SUMS.txt. No repository or release was published.
+Local outputs under artifacts use prefix PKG-Nexus-v0.4.1 with windows-x64.zip, source.zip, screenshots.zip and SHA256SUMS.txt suffixes.

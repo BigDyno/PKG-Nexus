@@ -4,9 +4,16 @@
 
 - `engine` is an independent Rust crate. A validated `Receiver` binds outbound requests to the chosen local address. `Package` pins an open read-only handle. `run` consumes one pair and a cancellation channel and publishes typed reports. It has no dependency on Tauri, a database or a UI.
 - `engine/src/queue.rs` tracks entry IDs, ordered references, guarded edits, revision numbers and terminal states. `scan.rs` performs explicit single-worker discovery. Neither component contacts a receiver.
-- `desktop` owns native inputs, preferences, cancellation, activity history and the transfer slot. Commands accept IDs and a receiver configuration. Native paths stay in Rust. The webview polls about every 350 ms, requesting rows only when the queue revision changes. Live progress comes from the active report.
+- `desktop` owns native inputs, preferences, cancellation, activity history and the transfer slot. Commands accept IDs and a receiver configuration. Rust resolves authorized paths. Details can request the parent directory as display text. The webview polls about every 350 ms, requesting rows only when the queue revision changes. Live progress comes from the active report.
 - `ui` uses React and TypeScript embedded by Tauri 2. Pointer capture on the row grip keeps reordering separate from native file drops. Buttons offer keyboard reordering. The webview has no filesystem, HTTP, shell or opener plugin.
 - `engine/src/server.rs` uses Axum with a Hyper HTTP/1 accept loop so admission checks precede HTTP parsing. Each accepted connection has bounded headers, a watchdog and one response. Disk reads use explicit 64-bit offsets on the selected handle, one block at a time, under backpressure. The 12-slot read semaphore also covers reads still completing after cancellation. There is no rate limiter.
+
+## v0.4.1 changes from a408791
+
+- The sole engine addition is PackageRef::source_path in engine/src/package.rs. It borrows the existing authorized path for Explorer and the source field. Validation, preview, scanning, queue and transfers remain unchanged.
+- desktop/src/main.rs resolves a numeric ID with preview_source. Showing the directory requires no I/O. Opening uses one blocking worker, revalidates the package and invokes system Explorer with fixed selection mode and a separate path argument. The model lock is released before storage access.
+- desktop/src/settings.rs stores optional logical client size, physical desktop origin and maximize state in version 1. Move and resize update memory. Accepted close saves through the existing temporary-file mechanism. Restore checks minimum dimensions and monitor work areas at current scale before positioning.
+- The UI observes the existing preview cache. The graph retains at most 180 samples across 60 seconds. The summary uses queue totals. No new dependencies or permission grants.
 
 ## Precision Dark in v0.4.0
 
