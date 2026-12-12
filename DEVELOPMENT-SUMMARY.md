@@ -1,29 +1,27 @@
-# PKG Nexus v0.2.1 development summary
+# PKG Nexus v0.2.2 development summary
 
-12 December 2026 · Windows x64 · local checkpoint `4106db1` preserves v0.2.0.
+12 December 2026 · Windows x64 · local checkpoint `86a2a8a` preserves v0.2.1.
 
-## Queue behavior
+## Desktop fixes
 
-Manual confirmation remains the default. Automatic progression is a saved experimental opt-in. It keeps the existing restricted URL alive for four extra seconds and a bounded second progress call before the usual one-second grace and four-second drain. Two received/total pairs must match the file, HTTP production must cover at least the file size and the server must see no 404. Insufficient evidence requires review. A lower second sample resumes tracking. Missing verification, task errors, cancellation or drain failure stop progression.
+Every idle snapshot previously sent a clear followed by a progress value. Windows could reactivate the indicator each time. The desktop now sends an explicit no-value clear once and uses determinate whole percentages only during an active transfer. It caches the attempted state and records Tauri dispatch errors without stopping transfers. Errors internal to Explorer may be invisible to the application.
 
-Only the captured receiver is used. Its interface is revalidated for each new submission. Queue edits invalidate automatic continuation for that item. Stop and cancellation prevent advancement. Cancellation carries the active row ID. No automatic resubmission, deletion, additional endpoints or new dependencies. The existing query-safe path, random token, peer restrictions and read-only validation remain intact.
+The connection label previously depended entirely on the manual Test connection result. The desktop now records successful receiver preflight as well. The panel shows the time of verification for the matching destination, without continuous network polling.
 
-The compact summary includes completed and skipped counts, weighted progress, remaining bytes, transfer ETA and aggregate rate and duration. Each completed row retains its own rate and duration. PC throughput counts body production separately. Native taskbar progress and an optional local completion dialog use existing APIs.
+## Physical baseline
 
-## Verification and remaining risk
+The operator's v0.2.1 physical V3.58 test advanced automatically through two packages totaling 11.87 GiB. The reported average was 59.77 MiB/s over 3 minutes 23 seconds. Both sessions reported completion without faults. The server recorded 776 package requests and zero HTTP 404s.
 
-52 engine, two desktop and three frontend tests passed. Both Rust profiles passed. Formatting, lint, compilation and dependency advisory checks passed. Windows file symlink creation was unavailable. The junction regression ran. See TEST-RESULTS.txt and [Testing](TESTING.md).
+During transfer the receiver reported `bits=522`. At 100%, two consecutive replies showed `bits=526`, `error=0` and matching received and total byte counts. The difference is bit mask `0x04`. This is a candidate completion flag. One run cannot establish its meaning, installation success or when URL access ends. The field remains diagnostic only. Neither progression mode uses it.
 
-A physical v0.1.2 transfer previously reached 100% on V3.58. No physical connection was made for this release. Neither repeated counters nor a quiet HTTP server proves installation or guarantees no later callbacks. Buffered and repeated reads inflate server counts. Automatic mode may still advance too soon. Receiver variants, taskbar behavior during real transfers and notification delivery require validation. The portable build is unsigned and requires WebView2.
+## Validation and limits
 
-## Focused physical plan
+See [Testing](TESTING.md) and TEST-RESULTS.txt for automated results. The native Windows smoke test accepted four updates, ending with a single clear. Explorer rendering during a real transfer still needs a visual check. The Windows file symlink privilege was unavailable. The junction test ran. No new dependency, transfer engine edit or progression policy change was made. No physical receiver was contacted during development. The portable build remains unsigned and requires WebView2.
 
-1. With explicit authorization, use two independent packages of unequal size on V3.58. Start manually and check that the second item waits. Compare console Downloads, reported bytes and redacted callback times.
-2. In a separately authorized run, opt in to automatic mode. Observe both full samples, late ranges, task IDs, URL expiry, one submission per item, progress weighting, taskbar and finish dialog. Check installation independently on the PS4.
-3. Test Stop After Current and cancellation during verification separately. Interrupt progress polling and verify no replay or second task after uncertainty. Check the console before any retry. Return to manual mode if any callbacks occur after shutdown.
+With explicit authorization, repeat the two-package run while observing the taskbar and verification time. Check idle behavior after cancellation, failure and manual pause. Compare sanitized bits across those states and completed tasks, including any late HTTP callbacks, before interpreting the flag.
 
 ## Local artifacts
 
-- `artifacts/PKG-Nexus-v0.2.1-windows-x64.zip` contains the portable executable, loader, licenses and documentation.
-- `artifacts/PKG-Nexus-v0.2.1-source.zip` contains the working source, tests, manifests, lockfiles, scripts and documentation.
+- `artifacts/PKG-Nexus-v0.2.2-windows-x64.zip` contains the portable executable, loader, licenses and documentation.
+- `artifacts/PKG-Nexus-v0.2.2-source.zip` contains the working source, tests, manifests, lockfiles, scripts and documentation.
 - Each ZIP has a SHA-256 sidecar and an internal SHA256SUMS.txt. No repository or release was published.

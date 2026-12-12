@@ -27,6 +27,18 @@ cargo build --workspace --release --locked
 | Authorization | Wrong peer, invalid path, traversal, query strings, invalid method and old token after server restart |
 | Session | Single direct submission, poll failure and recovery, separate PC and console metrics, uncertain replies, stop with ID, cancel during submission and URL revocation |
 
+## v0.2.2 validation on 2026-12-12
+
+The regression suite includes 52 engine tests, five noninteractive desktop tests and three frontend tests. New checks exercise no-value clears, repeated idle polls, changed integer progress, dropped updates and verification retained after preflight and completion. The Windows file symlink fixture requires privileges unavailable on this host. The junction regression ran.
+
+The additional native test opens a real Tauri window and runs separately from the default suite. Run it from an interactive Windows session after building the frontend.
+
+```powershell
+cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture
+```
+
+The smoke test passed with four accepted native updates (10%, 50%, 100% and clear). Duplicate percentages and subsequent idle polls produced no additional updates. This verifies dispatch, not the pixels drawn by Explorer. On the target PC, observe the icon through completion, cancellation, failure and a manual pause. Leave each state idle across several polls and check that animation stays off. Verify that a new transfer restores determinate progress. Check the console label after transfer without a manual test, then change the destination and verify that the earlier time is hidden.
+
 ## v0.2.1 results on 2026-12-12
 
 52 engine and two desktop tests passed in both profiles. Three Node tests passed. Rustfmt, strict Clippy, TypeScript, Prettier, Vite, debug and release compilation passed. npm audit reported zero vulnerabilities and cargo-deny reported advisories OK for Windows GNU. Windows symlink privilege remained unavailable. The junction test ran.

@@ -43,6 +43,7 @@ type Row = {
 };
 type Preview = [string, Fault | null, Meta | null];
 type View = {
+  verified: [Settings, number] | null;
   summary: {
     total: number;
     completed: number;
@@ -117,6 +118,7 @@ const events: Record<string, string> = {
   QueueStopped: "Queue stop requested",
   Added: "Added packages to queue",
   Checked: "File check finished",
+  TaskbarUnavailable: "Windows taskbar update unavailable",
   Ready: "Ready for a local transfer",
   Testing: "Testing the RPI connection",
   Connected: "RPI connection verified",
@@ -567,11 +569,25 @@ function App() {
   const act = (op: unknown) => void action("edit", { op });
   const start = (confirm: boolean) =>
     void action("start", { revision: view?.revision, settings, confirm });
-  const name = detected
-    ? "RPI " + (detected.version ?? "verified")
-    : testing
-      ? "Testing…"
-      : "Untested";
+  const verified = view?.verified;
+  const matches =
+    verified &&
+    verified[0].ip === settings.ip &&
+    verified[0].local === settings.local &&
+    verified[0].port === settings.port &&
+    verified[0].profile === settings.profile;
+  const name = testing
+    ? "Testing…"
+    : matches
+      ? "Verified " +
+        new Date(verified[1] * 1000).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        })
+      : detected
+        ? "Verified"
+        : "Untested";
   const stats = view?.summary;
   const rate =
     active && r?.elapsed_ms && p?.received
@@ -592,7 +608,7 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small>v0.2.1</small>
+        <small>v0.2.2</small>
         <div className="spacer" />
         <label title="Experimental. Checks transfer bytes twice but cannot confirm installation. Monitor the console.">
           <input
@@ -622,7 +638,17 @@ function App() {
           <b>
             <Icon name="console" /> Console
           </b>
-          <small className={detected ? "ok" : ""}>{name}</small>
+          <small
+            title={
+              matches
+                ? "Last successful RPI check" +
+                  (detected?.version ? " · RPI " + detected.version : "")
+                : ""
+            }
+            className={matches || detected ? "ok" : ""}
+          >
+            {name}
+          </small>
         </div>
         <label>
           PS4 address

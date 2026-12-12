@@ -50,7 +50,7 @@ Reviewed public snapshots on 2026-12-12. Links pin the GitHub trees examined. No
 
 ## Compatibility matrix
 
-The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/README) and [handler table](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/server.c) establish the classic POST operations. The [3.58 captures](https://github.com/pinkyBOZZ/PS-Package-Pusher/tree/b33b3267fa4eada7c999510e42b3b7effb0b644c/tests/fixtures/rpi-3.58) provide independent evidence for the lookup and progress fields. The operator confirmed a single v0.1.2 transfer on V3.58. Physical queue operation remains unverified.
+The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/README) and [handler table](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/server.c) establish the classic POST operations. The [3.58 captures](https://github.com/pinkyBOZZ/PS-Package-Pusher/tree/b33b3267fa4eada7c999510e42b3b7effb0b644c/tests/fixtures/rpi-3.58) provide independent evidence for the lookup and progress fields. The operator confirmed a single v0.1.2 transfer on V3.58. The operator also confirmed automatic progression through two packages on v0.2.1.
 
 | Receiver | Starting port | Detection and expected support | Evidence limits |
 | --- | ---: | --- | --- |
@@ -79,3 +79,15 @@ Starting with v0.1.2 the lookup compares the raw origin-form path with the sessi
 The RPI layer separates transport, HTTP, API rejection and task status. A successful progress envelope can still report a terminal task error. The engine normalizes signed and unsigned 32-bit decimal codes, hexadecimal values, numeric strings and explicit BGFT tokens to unsigned bits. Error codes reach IPC as exact numbers. Logs and the interface format the same bits in hexadecimal and decimal. Malformed progress is retried with the existing backoff. Failed control calls retain their own error codes. See [Diagnostics](DIAGNOSTICS.md) for the evidence and limits.
 
 Only the configured peer contributes to connection and parsed-request counters. A trace sink is installed per operation when enabled. It receives allowlisted summaries, never raw HTTP or JSON. Each accepted connection handles one request, so its local connection number correlates headers and final body counts. The desktop sends protocol lines to a bounded writer queue outside the transfer workers.
+
+## Windows status in v0.2.2
+
+The single main window caches the last attempted taskbar state. Snapshot polling still runs every 350 ms. Only a transition or changed integer percentage emits a native call. Active transfers use Normal and the weighted queue percentage. Without an active row, including confirmation pauses, the app sends None without a value. The Windows backend processes the numeric setter after the state setter, so sending both previously re-enabled progress. A Tauri error adds a sanitized activity event without aborting a transfer or repeating identical requests.
+
+A successful manual test or the first Submitting report after receiver preflight records the destination and time in session memory. The UI matches profile, port, adapter and IP before displaying the last verification time. No heartbeat or extra receiver request is made.
+
+## Physical V3.58 observation
+
+The operator's v0.2.1 physical V3.58 test advanced automatically through two packages totaling 11.87 GiB. The reported average was 59.77 MiB/s over 3 minutes 23 seconds. Both sessions reported completion without faults. The server recorded 776 package requests and zero HTTP 404s.
+
+During transfer the receiver reported `bits=522`. At 100%, two consecutive replies showed `bits=526`, `error=0` and matching received and total byte counts. The difference is bit mask `0x04`. This is a candidate completion flag. One run cannot establish its meaning, installation success or when URL access ends. The field remains diagnostic only. Neither progression mode uses it.

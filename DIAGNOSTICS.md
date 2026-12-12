@@ -1,4 +1,4 @@
-# Diagnosing a transfer in v0.2.1
+# Diagnosing a transfer in v0.2.2
 
 ## What the original run tells us
 
@@ -57,3 +57,9 @@ The [rawblue33 V3.58 release notes](https://codeberg.org/rawblue33/Remote-PKG-In
 A changed, inaccessible or malformed file fails revalidation before submission. Add the file again only after checking it. A missing submission reply, an unconfirmed stop or a request drain timeout requires checking the console. Never infer installation from the progress counter. Retry requeues a single entry for a separate Start. Skip leaves it out. Both operations are local. Credentials, settings, filenames and scan paths do not belong in diagnostic reports.
 
 In experimental automatic mode, look for two full progress samples for the same task and the final callback summary. A missing verification response stops the queue. A clean transfer with insufficient byte evidence pauses for review. A second report below 100% resumes tracking. Never use a completed counter as evidence of installation.
+
+## V3.58 progress bits
+
+The operator's v0.2.1 physical V3.58 test advanced automatically through two packages totaling 11.87 GiB. The reported average was 59.77 MiB/s over 3 minutes 23 seconds. Both sessions reported completion without faults. The server recorded 776 package requests and zero HTTP 404s.
+
+During transfer the receiver reported `bits=522`. At 100%, two consecutive replies showed `bits=526`, `error=0` and matching received and total byte counts. The difference is bit mask `0x04`. This is a candidate completion flag. One run cannot establish its meaning, installation success or when URL access ends. The field remains diagnostic only. Neither progression mode uses it.

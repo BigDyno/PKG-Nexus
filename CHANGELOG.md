@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 · 2026-12-12
+
+- Clear the Windows taskbar without a numerical value and suppress repeated state updates. Record native dispatch failures without interrupting transfers.
+- Show the last verified receiver check after transfer preflight as well as manual testing.
+- Document the two-package V3.58 hardware run and the potential completion flag. Keep transfer and advancement logic unchanged.
+
 ## 0.2.1 · 2026-12-12
 
 - Keep manual progression by default. Offer saved experimental automatic progression with repeated byte checks, extended callback availability and a conservative stop policy.

@@ -31,8 +31,39 @@ struct Entry {
     fault: Option<Fault>,
 }
 
+// Single main window. Cache attempted updates, including clears, so even a
+// failing native API cannot cause a retry loop on every snapshot.
+#[derive(Default)]
+struct Taskbar {
+    last: Option<Option<u64>>,
+}
+impl Taskbar {
+    fn change(
+        &mut self,
+        active: Option<u64>,
+        percent: f64,
+    ) -> Option<tauri::window::ProgressBarState> {
+        use tauri::window::{ProgressBarState, ProgressBarStatus};
+        let progress = active.map(|_| percent.clamp(0., 100.).floor() as u64);
+        if self.last == Some(progress) {
+            return None;
+        }
+        self.last = Some(progress);
+        Some(ProgressBarState {
+            status: Some(if progress.is_some() {
+                ProgressBarStatus::Normal
+            } else {
+                ProgressBarStatus::None
+            }),
+            progress,
+        })
+    }
+}
+
 #[derive(Default)]
 struct Model {
+    taskbar: Taskbar,
+    verified: Option<(Settings, u64)>,
     queue: Queue,
     config: Option<Settings>,
     prefs: Saved,
@@ -199,6 +230,7 @@ async fn test_connection(state: State<'_, Shared>, settings: Settings) -> Result
     let result = async { settings.receiver(log)?.probe().await }.await;
     let mut s = state.lock().unwrap();
     s.testing = false;
+    s.verified = result.is_ok().then(|| (settings, timestamp()));
     match &result {
         Ok(_) => s.record("Connected", None),
         Err(e) => s.record("ConnectionFailed", Some(*e)),
@@ -226,6 +258,12 @@ impl Model {
         Ok(())
     }
     fn publish(&mut self, report: Report) {
+        // Submitting is reached only after a successful receiver probe.
+        if report.stage == Stage::Submitting
+            && self.report.is_none_or(|r| r.stage != Stage::Submitting)
+        {
+            self.verified = self.config.clone().map(|config| (config, timestamp()));
+        }
         if self
             .report
             .is_none_or(|prev| prev.stage != report.stage || prev.fault != report.fault)
@@ -246,6 +284,7 @@ impl Model {
 
 #[derive(Serialize)]
 struct View {
+    verified: Option<(Settings, u64)>,
     summary: nexus_engine::queue::Summary,
     revision: u64,
     rows: Option<Vec<Row>>,
@@ -266,9 +305,10 @@ struct View {
 
 #[tauri::command]
 fn snapshot(window: tauri::Window, state: State<Shared>, revision: Option<u64>) -> View {
-    let s = state.lock().unwrap();
+    let mut s = state.lock().unwrap();
     let q = &s.queue;
     let view = View {
+        verified: s.verified.clone(),
         summary: q.summary(),
         revision: q.revision,
         rows: (revision != Some(q.revision)).then(|| q.rows()),
@@ -289,16 +329,13 @@ fn snapshot(window: tauri::Window, state: State<Shared>, revision: Option<u64>) 
             .as_ref()
             .is_some_and(|log| !log.failed.load(Ordering::Relaxed)),
     };
+    let change = s.taskbar.change(view.active, view.summary.percent);
     drop(s);
-    use tauri::window::{ProgressBarState, ProgressBarStatus};
-    let _ = window.set_progress_bar(ProgressBarState {
-        status: Some(if view.active.is_some() {
-            ProgressBarStatus::Normal
-        } else {
-            ProgressBarStatus::None
-        }),
-        progress: Some(view.summary.percent.floor() as u64),
-    });
+    if let Some(update) = change
+        && window.set_progress_bar(update).is_err()
+    {
+        state.lock().unwrap().record("TaskbarUnavailable", None);
+    }
     view
 }
 
@@ -629,6 +666,102 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens a native Windows taskbar test window"]
+    fn windows_taskbar_smoke() {
+        let app = tauri::Builder::default()
+            .any_thread()
+            .setup(|app| {
+                let window = app.get_webview_window("main").unwrap();
+                window.set_title("PKG Nexus taskbar test")?;
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let mut bar = Taskbar::default();
+                    let mut calls = 0;
+                    for value in [
+                        Some(10),
+                        Some(50),
+                        Some(50),
+                        Some(100),
+                        None,
+                        None,
+                        None,
+                        None,
+                    ] {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        if let Some(change) =
+                            bar.change(value.map(|_| 1), value.unwrap_or(100) as f64)
+                        {
+                            if window.set_progress_bar(change).is_err() {
+                                handle.exit(1);
+                                return;
+                            }
+                            calls += 1;
+                        }
+                    }
+                    println!("Native updates: {calls} (10%, 50%, 100%, clear)");
+                    handle.exit(if calls == 4 { 0 } else { 1 });
+                });
+                Ok(())
+            })
+            .build(tauri::generate_context!())
+            .unwrap();
+        assert_eq!(app.run_return(|_, _| {}), 0);
+    }
+
+    #[test]
+    fn idle_polls_clear_once_without_numbers() {
+        let mut bar = Taskbar::default();
+        for pct in [0., 15., 100.] {
+            let update = bar.change(Some(1), pct).unwrap();
+            assert!(matches!(
+                update.status,
+                Some(tauri::window::ProgressBarStatus::Normal)
+            ));
+            assert_eq!(update.progress, Some(pct as u64));
+            let clear = bar.change(None, pct).unwrap();
+            assert!(matches!(
+                clear.status,
+                Some(tauri::window::ProgressBarStatus::None)
+            ));
+            assert!(clear.progress.is_none());
+            for _ in 0..20 {
+                assert!(bar.change(None, 100.).is_none());
+            }
+        }
+    }
+    #[test]
+    fn taskbar_deduplicates_displayed_percentage_even_after_dropped_update() {
+        let mut bar = Taskbar::default();
+        assert_eq!(bar.change(None, 0.).unwrap().progress, None);
+        assert_eq!(bar.change(Some(1), 22.2).unwrap().progress, Some(22));
+        assert!(bar.change(Some(2), 22.9).is_none());
+        assert_eq!(bar.change(Some(2), 23.).unwrap().progress, Some(23));
+        assert_eq!(bar.change(Some(2), 101.).unwrap().progress, Some(100));
+    }
+    #[test]
+    fn preflight_verification_survives_completion() {
+        let mut model = Model {
+            config: Some(Saved::default().settings),
+            ..Default::default()
+        };
+        model.publish(Report {
+            stage: Stage::Checking,
+            ..Report::default()
+        });
+        assert!(model.verified.is_none());
+        model.config = Some(Saved::default().settings);
+        model.publish(Report {
+            stage: Stage::Submitting,
+            ..Report::default()
+        });
+        model.publish(Report {
+            stage: Stage::ReportedComplete,
+            ..Report::default()
+        });
+        assert!(model.verified.is_some());
+    }
     #[test]
     fn protocol_log_is_opt_in_and_queue_overflow_is_reported() {
         let (tx, rx) = sync_channel(1);
