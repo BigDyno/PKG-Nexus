@@ -18,7 +18,7 @@ PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Wi
 
 ![Synthetic transfer showing the throughput graph and separate PC and console counts](docs/screenshots/transfer.png)
 
-Both screenshots use original synthetic artwork. The transfer example uses simulated reports in the v0.4.1 development build. The queue shows the stable executable with its address masked. Neither image contains commercial game artwork.
+Both screenshots use original synthetic artwork. The images use a demonstration address and simulated status. The transfer example illustrates the interface and does not measure performance. Neither image contains commercial game artwork.
 
 ## Requirements and receivers
 
@@ -37,7 +37,7 @@ See the [protocol notes](ARCHITECTURE.md) and [physical validation record](PHYSI
 
 ## Install and transfer
 
-1. Once published, use the **Releases** section of BigDyno/PKG-Nexus. Choose `PKG-Nexus-v1.0.0-windows-x64.zip` and `SHA256SUMS.txt`. Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
+1. Open the [v1.0.0 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.0.0). Choose `PKG-Nexus-v1.0.0-windows-x64.zip` and `SHA256SUMS.txt`. Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
 2. Extract the entire ZIP to a new folder you control. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Run the executable as a normal user. No development tools or installer are required.
 3. Open **Console**, choose the PC interface on the PS4's private subnet, enter the console IP, receiver and port, then choose **Test connection**. The verification time records a past check.
 4. Use **Add files**, **Scan folder** or drag and drop. Review folder matches before adding them. Enable recursive scanning in Settings if needed. Right-click a row or press Shift+F10 for details and actions.

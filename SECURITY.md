@@ -4,7 +4,7 @@ Use a trusted private LAN and trusted Windows storage. The user is responsible f
 
 ## Reporting a vulnerability
 
-Please keep suspected vulnerabilities private. GitHub private vulnerability reporting is proposed and has not been enabled or verified for this project. Use **Security → Report a vulnerability** only if the repository actually offers it. If unavailable, request a private contact method from the maintainer without disclosing the issue. Do not post sensitive details in public issues or discussions.
+Please keep suspected vulnerabilities private. Sign in to GitHub and [report a vulnerability privately](https://github.com/BigDyno/PKG-Nexus/security/advisories/new) using **Security → Report a vulnerability**. Do not post sensitive details in public issues or discussions.
 
 Include the affected build, prerequisites, observed impact and minimal synthetic reproduction. Redact private names, addresses, package URLs, tokens and paths. Do not send packages or credentials. Maintainers should acknowledge privately, assess affected versions, coordinate mitigation and agree on disclosure timing and credit. The current stable version is the focus for fixes.
 
@@ -51,6 +51,6 @@ npm.cmd audit
 cargo deny --locked --target x86_64-pc-windows-gnu check advisories
 ```
 
-The second command requires cargo-deny. An advisory check does not verify code quality or the absence of vulnerabilities. Keep WebView2 current. Validate the ZIP against a trusted checksum. Do not run an executable beside an untrusted DLL. Keep the release private until hardware, dependency and licensing review is complete.
+The second command requires cargo-deny. An advisory check does not verify code quality or the absence of vulnerabilities. Keep WebView2 current. Validate the ZIP against a trusted checksum. Do not run an executable beside an untrusted DLL. Complete hardware, dependency and licensing review before publishing future releases.
 
 If a problem arises, stop sharing, isolate affected machines as appropriate and report privately to the maintainer. Include build and receiver versions, a minimal synthetic reproduction and redacted error codes. Omit real packages, addresses, paths, credentials and live URLs.

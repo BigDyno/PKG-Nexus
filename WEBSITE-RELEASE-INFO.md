@@ -1,6 +1,6 @@
 # PKG Nexus v1.0.0 — Initial Stable Release
 
-**Pre-launch handoff** · Version 1.0.0 · Tag `v1.0.0` · Windows x64
+**Published 12 December 2026** · Version 1.0.0 · Tag `v1.0.0` · Windows x64
 
 | Portable download | Verified local value |
 | --- | --- |
@@ -24,7 +24,7 @@ Windows x64 with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.c
 
 [rawblue33 releases](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases) lists V3.58 under the V3.53 project name. [flatz source](https://github.com/flatz/ps4_remote_pkg_installer) is the developer repository. [PKG-Zone](https://pkg-zone.com/details/FLTZ00003) is a third-party listing for Remote PKG Installer v1.02 (FLTZ00003). Obtain the receiver separately. Neither receiver is bundled.
 
-The upstream release index, developer source and Microsoft runtime page were checked. The Classic listing details come from the operator. Its dynamic content and download were not independently verified. Avoid presenting a mirror as an official release.
+The upstream release index, developer source and Microsoft runtime page were checked. The PKG-Zone listing was checked in a signed-out browser and identified flatz v1.02 and FLTZ00003. The receiver binary was not downloaded or audited.
 
 ## Highlights and limits
 
@@ -34,16 +34,33 @@ The operator reported successful local and SMB transfers. Storage latency, netwo
 
 No account, telemetry or online artwork service. Temporary read-only access is limited to authorized files and a selected console IP. HTTP is unencrypted and IP checks cannot authenticate a device cryptographically. Use only a trusted private network. See [security](SECURITY.md) and [physical evidence](PHYSICAL-VALIDATION.md).
 
-## Proposed addresses · unpublished
+## Verified public links
 
-- Repository · `https://github.com/BigDyno/PKG-Nexus`
-- Release · `https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.0.0`
-- Download · `https://github.com/BigDyno/PKG-Nexus/releases/download/v1.0.0/PKG-Nexus-v1.0.0-windows-x64.zip`
-- Checksums · `https://github.com/BigDyno/PKG-Nexus/releases/download/v1.0.0/SHA256SUMS.txt`
-- SBOM · `https://github.com/BigDyno/PKG-Nexus/releases/download/v1.0.0/SBOM.cdx.json`
-- Issues · `https://github.com/BigDyno/PKG-Nexus/issues`
-- Security policy · `https://github.com/BigDyno/PKG-Nexus/security/policy`
+- [Repository](https://github.com/BigDyno/PKG-Nexus)
+- [Latest stable release](https://github.com/BigDyno/PKG-Nexus/releases/latest)
+- [Versioned release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.0.0)
+- [Windows portable ZIP](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.0.0/PKG-Nexus-v1.0.0-windows-x64.zip)
+- [Checksums](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.0.0/SHA256SUMS.txt)
+- [CycloneDX SBOM](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.0.0/SBOM.cdx.json)
+- [Issue tracker](https://github.com/BigDyno/PKG-Nexus/issues)
+- [Security policy](https://github.com/BigDyno/PKG-Nexus/security/policy)
+- [Release notes](https://github.com/BigDyno/PKG-Nexus/blob/v1.0.0/RELEASE-NOTES.md)
 
-## Activation checklist
+## Publication verification
 
-Keep pre-launch indexing disabled and downloads inactive until publication is approved. Confirm the final site URL, repository visibility, tag and release assets. Test every destination signed out, download again and compare size and SHA-256 with this handoff. Confirm private reporting works before advertising it. Recheck receiver listings. Use only the synthetic images in docs/screenshots with the version context from the README. Obtain separate approval for the Cloudflare Workers static assets deployment via Wrangler and the indexing change. No website changes or deployment were made.
+GitHub designated v1.0.0 as the latest stable release on 12 December 2026 at 23:50:36 UTC. The tag still identifies `2da39189357dc4d6e183150ea84895fa375a62f9`. The screenshot update on main did not change the distribution. The operator accepted the stable executable smoke test.
+
+All links above returned HTTP 200 without authentication, following redirects. All three published files were downloaded and matched the approved sizes and SHA-256 digests. The ZIP digest is listed above.
+
+| Additional file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| SHA256SUMS.txt | 181 | `628F0A7FB7C41961221AD826D68300421041C960E76FFE70BDBAFAC9C0B5FDFF` |
+| SBOM.cdx.json | 179,623 | `EEF779E86C9BD03F52C895DC9D8A0D0727613354FDC189070D62138FEE2CDD35` |
+
+GitHub secret scanning, push protection and private vulnerability reporting were verified enabled. Private reporting requires a GitHub sign-in. Direct sensitive reports to the security policy.
+
+## Website activation
+
+Use the versioned URLs with the corresponding file sizes and hashes. The latest release link can change over time. Use the synthetic screenshots from main at `c7cb4f5ba0dd6a162af41e18602c65e505e4726e`. The displayed address, status and transfer metrics are illustrative.
+
+Website activation, final domain, indexing and Cloudflare deployment remain under separate management. No website changes were made.
