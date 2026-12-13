@@ -4,15 +4,34 @@
 
 **Windows x64 · v1.1.0 · Rust + Tauri**
 
-**Automatic Console Check is on by default.** Disable it under Settings → Console intelligence before verification if you want manual checks only. Checks send queued title IDs to the selected receiver over unencrypted LAN HTTP. See the [v1.1.0 release notes](docs/release/RELEASE-NOTES.md) for changes and limitations. Screenshots show the earlier v1.0.0 interface.
+**Automatic Console Check is on by default.** Disable it under Settings → Console intelligence before verification if you want manual checks only. Checks send queued title IDs to the selected receiver over unencrypted LAN HTTP. See the [v1.1.0 release notes](docs/release/RELEASE-NOTES.md) for changes and limitations. Screenshots below show v1.1.0 with fictional demonstration data.
 
 **[Official website](https://pkg-nexus.dvdata.ca/)** · [Download centre](https://pkg-nexus.dvdata.ca/download/) · [Setup guide](https://pkg-nexus.dvdata.ca/guide/) · [GitHub releases](https://github.com/BigDyno/PKG-Nexus/releases)
 
 PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Windows PC to a compatible Remote Package Installer (RPI) on your console. Build a queue, review its order and monitor each transfer over a trusted private network.
 
-![PKG Nexus with four synthetic packages in the transfer queue](docs/screenshots/queue.png)
+[**Download v1.1.0 for Windows x64**](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.1.0/PKG-Nexus-v1.1.0-windows-x64.zip) · [Release notes and checksums](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.0)
+
+![PKG Nexus v1.1.0 dashboard with a verified receiver and demonstration queue](docs/screenshots/v1.1.0/dashboard.png)
 
 [Documentation index](docs/README.md) · [Security reporting](SECURITY.md)
+
+## New in v1.1.0 — Intelligent Console Discovery
+
+**Discover. Understand. Transfer. Stay in control.**
+
+- Native PlayStation discovery finds awake PS4 consoles and verifies compatible RPI endpoints; TCP search remains available as a fallback.
+- Automatic Console Check identifies title presence and advisory base-game dependency warnings before transfers.
+- Queue filters let you review relevant packages without changing the transfer order.
+- Reconnect validates the last verified receiver; rawblue33 V3.58 also offers on-demand receiver logs.
+
+| Native PlayStation discovery | Console intelligence |
+| --- | --- |
+| ![Native discovery](docs/screenshots/v1.1.0/native-discovery.png) | ![Console Check](docs/screenshots/v1.1.0/console-check.png) |
+| **Queue filtering** | **Receiver diagnostics** |
+| ![Queue filtering](docs/screenshots/v1.1.0/queue-filtering.png) | ![Receiver diagnostics](docs/screenshots/v1.1.0/receiver-diagnostics.png) |
+
+[View all seven screenshots and demonstration notes](docs/screenshots/v1.1.0/README.txt) · [Settings screenshot](docs/screenshots/v1.1.0/settings.png)
 
 ## What you can do
 
@@ -23,9 +42,9 @@ PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Wi
 - Monitor receiver progress alongside PC throughput, bytes served, elapsed time, queue estimates and Windows taskbar progress.
 - Stop after the current package or request cancellation. Manual confirmation is the default. **Auto advance is experimental.**
 
-![Synthetic transfer showing the throughput graph and separate PC and console counts](docs/screenshots/transfer.png)
+![Synthetic transfer showing the throughput graph and separate PC and console counts](docs/screenshots/v1.1.0/active-transfer.png)
 
-Both screenshots use original synthetic artwork. The images use a demonstration address and simulated status. The transfer example illustrates the interface and does not measure performance. Neither image contains commercial game artwork.
+All seven screenshots show the released production frontend rendered with simulated IPC, fictional package and console data, and original demonstration artwork. Transfer metrics are illustrative, not measured performance. No console was contacted during screenshot capture.
 
 ## Requirements and receivers
 
@@ -46,7 +65,7 @@ See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical valida
 
 1. Obtain `PKG-Nexus-v1.1.0-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.1.0 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.0). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
 2. Extract the entire ZIP to a new folder you control. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Run the executable as a normal user. No development tools or installer are required.
-3. Open **Console**, choose the PC interface on the PS4's private subnet, enter the console IP, receiver and port, then choose **Test connection**. The verification time records a past check.
+3. Open **Console**, choose the PC interface on the PS4's private subnet, choose **Discover Console** and verify the selected result, or enter the console IP, receiver and port manually and choose **Test connection**. The verification time records a past check.
 4. Use **Add files**, **Scan folder** or drag and drop. Review folder matches before adding them. Enable recursive scanning in Settings if needed. Right-click a row or press Shift+F10 for details and actions.
 5. Review the destination and order. **Start queue** submits a real installation request. Keep both devices and the source storage awake. The PS4 must be able to connect back to the selected PC interface.
 6. **100% means the receiver reported transfer completion.** Check Downloads on the console to confirm installation. In manual mode, wait until the receiver has finished using the file before selecting **Confirm & continue**.
