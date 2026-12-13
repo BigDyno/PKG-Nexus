@@ -54,6 +54,215 @@ export function artSource(own?: string | null, shown?: string | null) {
   return own ? "Embedded" : shown ? "Inherited" : "Nexus fallback";
 }
 type Entry = { id: number; meta: { content_id: string } };
+export type Presence =
+  "Absent" | "Unknown" | { Present: { bytes: string | null } };
+export type Inventory = {
+  revision: number;
+  automatic: boolean;
+  phase:
+    "Unavailable" | "Idle" | "Checking" | "Cancelled" | "Stale" | "Completed";
+  checked: number | null;
+  progress: [number, number];
+  results: Record<string, Presence> | null;
+};
+export type Indicator = {
+  label: string;
+  hint: string;
+  warning?: boolean;
+  bytes?: string | null;
+};
+type CheckRow = Entry & { status: string; meta: { category?: string | null } };
+
+export function consoleRows(
+  rows: CheckRow[],
+  results: Record<string, Presence>,
+) {
+  const bases = new Map<string, number>();
+  const ids = new Set<string>();
+  rows.forEach((row, index) => {
+    const id = titleId(row.meta.content_id);
+    if (!id) return;
+    ids.add(id);
+    if (
+      row.meta.category === "gd" &&
+      row.status === "Pending" &&
+      !bases.has(id)
+    )
+      bases.set(id, index);
+  });
+  const indicators = new Map<number, Indicator>();
+  function describe(row: CheckRow, index: number): Indicator {
+    const id = titleId(row.meta.content_id);
+    const kind = row.meta.category;
+    if (!id || !kind || !["gd", "gp", "ac"].includes(kind))
+      return {
+        label: "Unknown",
+        hint: "Reliable package category or title ID unavailable.",
+      };
+    const result = results[id];
+    if (!result)
+      return {
+        label: "Not checked",
+        hint: "Check the console to look up this title.",
+      };
+    if (result === "Unknown")
+      return {
+        label: "Unknown",
+        hint: "Lookup unavailable. Check the receiver and refresh.",
+      };
+    const base = kind === "gd";
+    if (result !== "Absent")
+      return {
+        label: base ? "Present" : "Base present",
+        bytes: result.Present.bytes,
+        hint: base
+          ? "Title found. Exact package and version are unverified."
+          : "Base title found. This does not confirm the update or DLC.",
+      };
+    if (base)
+      return {
+        label: "Not found",
+        hint: "The receiver did not find this title.",
+      };
+    const queued = bases.get(id);
+    if (queued === undefined)
+      return {
+        label: "Base not found",
+        warning: true,
+        hint: "Base title absent and no matching base is pending. Check the PS4 before installing.",
+      };
+    if (queued > index)
+      return {
+        label: "Base queued later",
+        warning: true,
+        hint: "The base is missing on the console. Consider moving the queued base before this package.",
+      };
+    return {
+      label: "Base queued",
+      hint: "Base title absent on the console. A matching base is pending earlier in the queue.",
+    };
+  }
+  rows.forEach((row, index) => indicators.set(row.id, describe(row, index)));
+  let present = 0,
+    absent = 0,
+    unknown = 0;
+  for (const id of ids) {
+    const result = results[id];
+    if (result === "Absent") absent++;
+    else if (result === "Unknown") unknown++;
+    else if (result) present++;
+  }
+  return {
+    indicators,
+    total: ids.size,
+    present,
+    absent,
+    unknown,
+    unchecked: ids.size - present - absent - unknown,
+  };
+}
+
+export const filters = [
+  "All packages",
+  "Title present",
+  "Title not found",
+  "Base present",
+  "Dependency warnings",
+  "Unknown or unchecked",
+] as const;
+export type Filter = (typeof filters)[number];
+
+export function visibleRows<T extends Entry>(
+  rows: T[],
+  indicators: Map<number, Indicator>,
+  filter: Filter,
+) {
+  if (filter === "All packages") return rows;
+  return rows.filter((row) => {
+    const item = indicators.get(row.id);
+    switch (filter) {
+      case "Title present":
+        return item?.label === "Present";
+      case "Title not found":
+        return item?.label === "Not found";
+      case "Base present":
+        return item?.label === "Base present";
+      case "Dependency warnings":
+        return item?.warning === true;
+      case "Unknown or unchecked":
+        return (
+          !item || item.label === "Unknown" || item.label === "Not checked"
+        );
+    }
+  });
+}
+
+export function selectVisible(
+  rows: Entry[],
+  selected: Set<number>,
+  checked: boolean,
+) {
+  const next = new Set(selected);
+  for (const { id } of rows) {
+    if (checked) next.add(id);
+    else next.delete(id);
+  }
+  return next;
+}
+
+export function visibleSelection(
+  rows: Entry[],
+  selected: Set<number>,
+  active: number | null,
+) {
+  return rows
+    .filter((x) => selected.has(x.id) && canRemove(x.id, active))
+    .map((x) => x.id);
+}
+
+export function consoleSummary(
+  info: ReturnType<typeof consoleRows>,
+  inventory: Inventory | undefined,
+  verified: boolean,
+) {
+  const { total, present, absent, unknown, unchecked } = info;
+  if (inventory?.phase === "Checking")
+    return "Checking console · " + inventory.progress.join("/") + " titles";
+  if (!total) return "No eligible title IDs";
+  if (inventory?.phase === "Unavailable")
+    return "Receiver unavailable · Reconnect";
+  if (!verified)
+    return (
+      (inventory?.phase === "Stale" ? "Results stale · " : "") +
+      "Test connection to check titles"
+    );
+  if (inventory?.phase === "Cancelled") return "Check cancelled";
+  if (inventory?.phase === "Stale")
+    return "Results stale · Refresh console check";
+  if (inventory?.phase !== "Completed")
+    return (
+      total + " unique title" + (total === 1 ? "" : "s") + " · Not checked"
+    );
+  const time = inventory.checked
+    ? new Date(inventory.checked * 1000).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      })
+    : "";
+  return [
+    unknown || unchecked ? "Partial results" : "Console check complete",
+    time,
+    present + (present === 1 ? " title present" : " titles present"),
+    absent + (absent === 1 ? " title not found" : " titles not found"),
+    unknown ? unknown + " unknown" : "",
+    unchecked ? unchecked + " not checked" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export class Cache {
   private items = new Map<number, Art>();
   private queued = new Map<number, string>();
@@ -178,3 +387,19 @@ export function phase(
 }
 export const resetsCheck = (patch: object) =>
   ["local", "ip", "port", "profile"].some((k) => k in patch);
+
+export function discoveryStatus(
+  results: { receivers: unknown[] }[],
+  networkOnly: boolean,
+) {
+  if (!results.length)
+    return networkOnly
+      ? "Discovery complete. No compatible receivers found."
+      : "Discovery complete. No consoles or compatible receivers found. Check the interface or enter the address manually.";
+  const count = results.reduce((n, h) => n + h.receivers.length, 0);
+  return count
+    ? "Discovery complete. Verified receivers · " +
+        count +
+        ". Select to test again."
+    : "Discovery complete. No receiver verified.";
+}

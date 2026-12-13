@@ -2011,7 +2011,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexus-engine"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2399,7 +2399,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "pkg-nexus"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "nexus-engine",
  "rfd",

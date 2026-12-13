@@ -1,5 +1,6 @@
 //! One selected package, one LAN receiver, one short-lived HTTP listener.
 mod diagnostics;
+pub mod discovery;
 mod package;
 pub mod preview;
 pub mod queue;
@@ -8,7 +9,7 @@ pub mod scan;
 mod server;
 mod transfer;
 pub use package::{Metadata, Package, PackageRef, check_path};
-pub use rpi::{Detection, Profile, Receiver, RpiCode};
+pub use rpi::{Capabilities, Detection, Lookup, Profile, Receiver, ReceiverLog, RpiCode, Support};
 pub use transfer::{Report, Stage, run};
 
 use if_addrs::IfAddr;
@@ -20,6 +21,10 @@ pub type Result<T> = std::result::Result<T, Fault>;
 #[derive(Debug, Copy, Clone, Serialize, PartialEq, Eq)]
 pub enum Fault {
     Interface,
+    SubnetTooLarge,
+    InvalidTitle,
+    Unverified,
+    NoTitles,
     Address,
     FileType,
     FileAccess,

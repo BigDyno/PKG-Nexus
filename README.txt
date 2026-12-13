@@ -1,5 +1,5 @@
-PKG Nexus 1.0.0
-Portable Windows x64
+PKG Nexus 1.1.0
+Portable Windows x64 - Stable release
 
 Send legally obtained single-file PS4 packages and homebrew to a compatible
 Remote Package Installer (RPI) on your own trusted local network.
@@ -19,9 +19,29 @@ Getting started
    Recommended receiver: rawblue33 V3.58 (usual port 12801).
    Classic (12800) was transfer-tested with flatz v1.02 on PS4 Pro.
    rawblue33 V3.53 and other versions or forks are unverified.
+   The operator confirmed native discovery with both supported receivers.
    The receiver may briefly initialize statistics after accepting a task.
-4. Test connection. Add files or drop files or folders. Review scan results
-   and queue order. Start queue submits a real installation request.
+   Alternatively, choose Discover Console on a trusted private subnet
+   of up to 254 hosts. A single UDP broadcast on port 987 looks for PS4s.
+   No reply leaves console state unknown. A TCP search on 12800 and 12801
+   runs if no usable console replies. Search Network repeats discovery
+   using TCP alone. It replaces the list. Names and apps are untrusted.
+   Confirm the address before selecting a verified receiver.
+   Classic compatible means the application lookup passed. The exact
+   version may be unknown. Select to recheck before use. On a missed
+   receiver, try manual entry. Settings > Protocol log adds one aggregate
+   discovery summary per search without recording scanned addresses.
+4. Confirm the address before testing or reconnecting. The last verified
+   destination is restored without making a connection. Use Discover Console
+   if your network changes. Check the PC interface first.
+   Automatic Console Check is ON by default in Settings. After verification,
+   queue additions and transfers it sends distinct title IDs to the selected
+   receiver over unencrypted LAN HTTP when idle. Disable before verification
+   for manual checks only. Refresh after external changes. Results cannot
+   verify versions, updates or DLC. Dependency warnings are advisory.
+   Review folder selections and order. Filters affect visible packages only.
+   Select All packages to reorder or clear. Start queue submits real
+   installation requests in full queue order regardless of filtering.
 5. Keep the PC, console and storage awake. A completed transfer means the
    receiver reported completion. Verify installation in PS4 Downloads.
    In manual mode verify the PS4 has finished using the file before
@@ -35,6 +55,10 @@ Troubleshooting and privacy
   is best effort. Closing ends sharing and discards the queue.
 - HTTP traffic is unencrypted. Peer checks rely on IP addresses. Use only
   trusted networks and storage. Header checks cannot verify package safety.
+- Activity shows PC events. After testing a compatible rawblue33 V3.58
+  receiver, open Receiver logs and choose Refresh Receiver Logs to view
+  potentially private history. Only aggregate counts can be copied via the
+  viewer. Inventory and receiver history are never saved by PKG Nexus.
 - Settings and logs live in %LOCALAPPDATA%\local.pkgnexus.desktop.
   Settings contain private addresses and may contain a folder path.
   Protocol logging is optional and resets on launch. Review logs before

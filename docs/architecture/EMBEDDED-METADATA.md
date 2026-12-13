@@ -4,6 +4,10 @@
 
 The [LibOrbisPkg entry table](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/PKG/Entry.cs), [entry IDs](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/PKG/Enums.cs) and [SFO definitions](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/SFO/ParamSfo.cs) informed an independent reader. See [Third-party notices](../../THIRD-PARTY-NOTICES.md) for the other reference projects. No decryption or general extraction code is included.
 
+## Intake classification
+
+The blocking intake worker reuses the existing read-only package handle, table limits and SFO parser to retain an optional category for every row, including offscreen entries. Duplicate category fields invalidate the optional metadata. This never decides file validity or authorizes transfer. Images still use the separate demand-driven preview path. Table count and offset come from the already validated header. This avoids rereading its first 32 bytes. Classification can still add two random reads per file for the table and plain SFO (up to 128 KiB each). SMB latency and cancellation during a blocking read require separate testing.
+
 ## Read contract
 
 The desktop accepts a numeric queue ID and an active-preview flag. It obtains an authorized file reference under the model lock, releases the lock and reopens the same identity through the existing read-only validation path. A single blocking preview worker uses a separate semaphore. Transfers never await it. Windows may keep an already started share read blocked until the OS returns.

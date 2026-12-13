@@ -1,0 +1,345 @@
+PKG Nexus 1.1.0-beta.3 | Windows x64 GNU | 2026-12-13 | base fb07183
+146 distinct test passes. Optimized tests repeat the Rust cases.
+Local results with build paths and compiler output omitted. No physical console or installation.
+
+npm.cmd ci --ignore-scripts
+25 packages installed. npm.cmd audit found 0 vulnerabilities.
+cargo deny --locked --target x86_64-pc-windows-gnu check advisories
+cargo deny --locked check advisories
+Both returned advisories ok with default configuration.
+
+> pkg-nexus@1.1.0-beta.3 lint
+> tsc --noEmit && prettier --check ui index.html package.json tsconfig.json
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> pkg-nexus@1.1.0-beta.3 test
+> node --test tests/diagnostics.test.mjs tests/presentation.test.mjs
+
+✔ Display the same 32-bit code in each representation (1.0403ms)
+✔ Unknown tasks and rejected stops never assert completion (0.2906ms)
+✔ A TCP connection, HTTP request and body transfer are distinct (0.1841ms)
+✔ Recovered polls stay in history without displacing current status or queue completion (0.3431ms)
+✔ Initialization is informational while unresolved retries and failures remain prominent (0.202ms)
+✔ Thumbnails include misses, evict old entries and discard backdrops (2.1401ms)
+✔ Friendly names and conservative labels (0.5804ms)
+✔ Speed samples stay bounded and gaps break the trace (2.369ms)
+✔ Selection toggles preserve previous set and receiver edits reset checks (0.2406ms)
+✔ Active, paused and uncertain states do not imply installation (0.1698ms)
+✔ Embedded and inherited fields are independent and never change identity (0.6419ms)
+✔ Reject ambiguous, missing, malformed, other region, edition and title matches (0.3949ms)
+✔ Session survives clear completed, queue wins, eviction releases references (0.3138ms)
+✔ Category fallbacks, details sources and validated title IDs (0.2146ms)
+✔ Menu protects active entry and handles clipboard rejection (0.381ms)
+✔ Stepped MiB/s scale contains peaks and unavailable averages stay blank (0.2429ms)
+✔ one reported application per title, updates and DLC describe only the base (0.446ms)
+✔ live queue order, removal and inactive bases recalculate dependencies (0.3044ms)
+✔ unavailable metadata and failed lookups cannot assert a missing dependency (0.1476ms)
+✔ new rows reuse results only by title and the summary counts partial outcomes once (16.2179ms)
+✔ console summary distinguishes progress, verification, cancellation and stale results (0.2205ms)
+✔ base presence filters distinguish dependencies without changing execution order (0.3156ms)
+✔ bulk removal intersects live visibility and excludes the active package (0.2069ms)
+✔ unique title counts and disconnection are explicit (0.1752ms)
+✔ discovery distinguishes silence, device-only and verified endpoints (0.1693ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 176.2787
+
+> pkg-nexus@1.1.0-beta.3 build
+> tsc --noEmit && vite build
+
+vite v8.4.2 building client environment for production...
+transforming...
+✓ 25 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.39 kB │ gzip:  0.26 kB
+dist/assets/index-AnTqsNdd.css   12.63 kB │ gzip:  4.07 kB
+dist/assets/index-CXe8bohj.js   270.83 kB │ gzip: 85.27 kB
+
+✓ built in 173ms
+
+cargo fmt --all -- --check
+Passed
+cargo clippy --locked --workspace --all-targets -- -D warnings
+Finished `dev` profile [unoptimized] target(s) in 2.93s
+
+cargo test --workspace --locked
+running 96 tests
+test discovery::tests::directed_broadcast_follows_selected_mask_and_mode ... ok
+test discovery::ddp::tests::source_allowlist_duplicates_and_conflicts ... ok
+test discovery::ddp::tests::rejects_ambiguous_or_invalid_fields ... ok
+test discovery::tests::fixed_workload_bound_and_sanitized_summary ... ok
+test discovery::ddp::tests::captures_and_optional_metadata ... ok
+test discovery::tests::only_private_neighbors_and_fixed_ports ... ok
+test discovery::tests::close_on_status_after_valid_post_keeps_classic ... ok
+test discovery::tests::cancellation_during_optional_get_cannot_publish_partial_candidate ... ok
+test discovery::tests::response_flood_is_capped ... ok
+test discovery::tests::multiple_validated_profiles_and_progress ... ok
+test preview::tests::icon_and_active_only_background ... ok
+test discovery::tests::unsupported_status_and_unexpected_error_pages_keep_lookup_only_compatibility ... ok
+test preview::tests::intake_retains_category_without_loading_artwork ... ok
+test preview::tests::oversized_dimensions_and_truncation ... ok
+test preview::tests::sfo_reads_bounded_utf8_and_rejects_malformed_offsets ... ok
+test tests::ambiguous_install_fails_closed ... ok
+test discovery::tests::neither_port_policy_accepts_tcp_or_malformed_lookup_as_proof ... ok
+test tests::bad_files ... ok
+test preview::tests::invalid_art_never_invalidates_package ... ok
+test tests::diagnostics::ambiguous_non_json_install_is_never_replayed ... ok
+test discovery::tests::bounded_in_flight_and_prompt_cancellation ... ok
+test tests::diagnostics::failed_lookup_is_not_a_task_error ... ok
+test tests::diagnostics::malformed_fields_never_masquerade_as_task_errors_or_completion ... ok
+test tests::diagnostics::callback_records_ranges_status_bytes_and_redacts_sensitive_input ... ok
+test tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404 ... ok
+test tests::diagnostics::no_error_variants_and_large_progress_counters ... ok
+test tests::diagnostics::rejected_install_records_code_without_echoing_receiver_text ... ok
+test tests::diagnostics::rejected_stop_retains_code_without_claiming_remote_cancellation ... ok
+test tests::diagnostics::task_error_preserves_all_32_bits ... ok
+test tests::diagnostics::tcp_only_and_wrong_peer_do_not_count_as_package_requests ... ok
+test tests::exact_package_path_allows_console_query_for_head_get_and_range ... ok
+test tests::legacy_and_modern_reports ... ok
+test preview::tests::synthetic_intake_cost_sample ... ok
+test tests::only_hosts_on_selected_private_network ... ok
+test tests::peer_token_traversal_restart ... ok
+test discovery::tests::cancel_udp_and_targeted_http_drops_operation ... ok
+test tests::queue::active_item_protected_and_stop_after_current_releases_queue ... ok
+test discovery::tests::silence_and_explicit_search_use_tcp ... ok
+test tests::queue::cancel_during_completion_blocks_automatic_next ... ok
+test tests::diagnostics::console_error_after_first_poll_without_callback ... ok
+test tests::queue::cancel_during_initialization_stops_known_task ... ok
+test tests::queue::cancellation_does_not_start_next_item ... ok
+test tests::diagnostics::mock_download_with_appended_query_completes_after_one_submission ... ok
+test discovery::tests::late_status_cannot_extend_endpoint_budget_or_confirm_capabilities ... ok
+test discovery::tests::manual_and_discovery_agree_when_optional_status_is_silent ... ok
+test discovery::tests::closed_and_silent_endpoints_expire ... ok
+test tests::queue::inaccessible_directory_does_not_hide_accessible_siblings ... ok
+test tests::queue::initialization_never_masks_task_faults_or_malformed_statistics ... ok
+test tests::queue::lexical_path_safety_and_normalization ... ok
+test discovery::tests::classic_path_accepts_slow_legacy_lookup_without_optional_get ... ok
+test tests::pending_submission_streams_but_does_not_imply_completion ... ok
+test tests::queue::lost_submission_blocks_start_until_operator_decides ... ok
+test tests::queue::multifile_append_dedup_order_and_removal ... ok
+test tests::queue::hundreds_of_packages_keep_only_lightweight_references ... ok
+test tests::queue::link_loop_and_explicit_link_roots_are_not_followed ... ok
+test tests::queue::recursive_scan_handles_missing_folders_mixed_case_and_malformed_files ... ok
+test tests::queue::rejection_stops_queue_and_retry_needs_explicit_start ... ok
+test discovery::tests::known_titles_prioritize_and_stop_after_success ... ok
+test discovery::tests::unknown_app_checks_both_ports_and_preserves_unverified_console ... ok
+test tests::cancellation_revokes_url_and_stops_task ... ok
+test tests::queue::sparse_large_reference_reopens_without_whole_file_read ... ok
+test tests::queue::stale_references_reject_changed_deleted_and_replaced_files ... ok
+test tests::queue::scan_cancellation_and_input_bound ... ok
+test discovery::tests::alternate_port_requires_status_for_raw_capabilities ... ok
+test tests::diagnostics::malformed_poll_retries_only_progress ... ok
+test tests::queue::weighted_summary_and_final_rate_inputs ... ok
+test tests::read_only::bad_sizes_preserve_presence_and_preflight ... ok
+test tests::read_only::explicit_get_log_never_enters_diagnostics ... ok
+test tests::read_only::invalid_data_is_unknown_never_absent ... ok
+test tests::read_only::legacy_sizes_and_unavailable_sentinels ... ok
+test tests::mock_install_recovers_without_resubmitting ... ok
+test tests::read_only::physical_rawblue_examples_and_invalid_ids ... ok
+test tests::read_only::logs_fail_closed_on_status_type_size_and_encoding ... ok
+test tests::reconnect_and_parallel_reads ... ok
+test tests::refuses_redirects_and_unbounded_or_unrelated_replies ... ok
+test tests::reject_special_windows_paths_before_opening ... ok
+test tests::remembered_target_is_rechecked_against_changed_subnet ... ok
+test tests::repeated_ranges_and_conditional_requests ... ok
+test tests::silent_receiver_times_out ... ok
+test tests::sparse_large_file_and_ranges ... ok
+test tests::unknown_version_is_not_inferred_from_port ... ok
+test tests::read_only::unreachable_or_silent_receiver_is_unknown ... ok
+test tests::queue::repeated_initialization_escalates_to_protocol_retry ... ok
+test tests::queue::drain_allows_late_query_then_revokes_listener ... ok
+test tests::queue::late_console_error_stops_automatic_queue ... ok
+test tests::queue::missing_completion_reply_is_uncertain ... ok
+test tests::queue::percentage_only_requires_manual_review ... ok
+test discovery::tests::targeted_budget_accepts_slow_lookup_but_bounds_silence ... ok
+test tests::queue::stalled_inflight_request_cannot_keep_listener_alive ... ok
+test tests::queue::rawblue_zero_percent_remains_progress_and_verifies_normally ... ok
+test tests::queue::stop_after_current_beats_automatic_advance ... ok
+test tests::queue::sequential_transfers_require_confirmation_and_submit_exactly_once ... ok
+test tests::queue::classic_immediate_completion_still_requires_a_second_exact_report ... ok
+test tests::queue::startup_shape_during_verification_is_uncertain ... ok
+test tests::queue::classic_initialization_recovers_and_allows_verified_advance ... ok
+test tests::queue::automatic_two_verified_transfers_same_receiver_once_each ... ok
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.09s
+running 25 tests
+test receiver_logs::tests::requires_matching_confirmed_capability_even_on_default_port ... ok
+test inventory::tests::cancellation_and_invalidation_discard_late_replies ... ok
+test receiver_logs::tests::copy_uses_aggregate_labels_only ... ok
+test tests::discovery_summary_is_opt_in_and_honors_late_cancellation ... ok
+test tests::idle_polls_clear_once_without_numbers ... ok
+test tests::preflight_verification_survives_completion ... ok
+test tests::protocol_log_is_opt_in_and_queue_overflow_is_reported ... ok
+test tests::receiver_checks_exclude_each_other_and_transfers ... ok
+test tests::taskbar_deduplicates_displayed_percentage_even_after_dropped_update ... ok
+test tests::windows_taskbar_smoke ... ignored, opens a native Windows taskbar test window
+test explorer_requires_authorized_existing_source ... ok
+test settings::tests::missing_interface_cannot_reconnect ... ok
+test settings::tests::loads_frozen_v041_settings_with_window_and_queue_preferences ... ok
+test inventory::tests::submission_refresh_waits_for_transfer_and_confirmation ... ok
+test inventory::tests::unreachable_receiver_cuts_off_batch_until_reverified ... ok
+test inventory::tests::requires_matching_validation_revision_and_idle_receiver ... ok
+test inventory::tests::disabled_cancelled_or_changed_receivers_cannot_restart_or_accept_old_results ... ok
+test inventory::tests::one_lookup_per_title_reconciles_edits_and_preserves_partial_results ... ok
+test inventory::tests::running_auto_discarded_after_endpoint_edit_and_reverification ... ok
+test inventory::tests::foreground_operation_cancels_inflight_check_before_reserving_receiver ... ok
+test settings::tests::remembered_endpoint_survives_form_edits_but_requires_live_validation ... ok
+test inventory::tests::additions_and_confirmed_scans_coalesce_and_defer_until_idle ... ok
+test inventory::tests::verification_coalesces_one_worker_for_both_profiles_and_checks_only_missing_titles ... ok
+test inventory::tests::changes_to_each_destination_field_clear_session ... ok
+test settings::tests::settings_round_trip_and_validate_without_opening_last_folder ... ok
+test result: ok. 24 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.08s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+cargo test --workspace --release --locked
+running 96 tests
+test discovery::ddp::tests::captures_and_optional_metadata ... ok
+test discovery::ddp::tests::rejects_ambiguous_or_invalid_fields ... ok
+test discovery::ddp::tests::source_allowlist_duplicates_and_conflicts ... ok
+test discovery::tests::directed_broadcast_follows_selected_mask_and_mode ... ok
+test discovery::tests::fixed_workload_bound_and_sanitized_summary ... ok
+test discovery::tests::only_private_neighbors_and_fixed_ports ... ok
+test discovery::tests::close_on_status_after_valid_post_keeps_classic ... ok
+test discovery::tests::cancellation_during_optional_get_cannot_publish_partial_candidate ... ok
+test discovery::tests::response_flood_is_capped ... ok
+test discovery::tests::multiple_validated_profiles_and_progress ... ok
+test discovery::tests::unsupported_status_and_unexpected_error_pages_keep_lookup_only_compatibility ... ok
+test preview::tests::oversized_dimensions_and_truncation ... ok
+test preview::tests::icon_and_active_only_background ... ok
+test discovery::tests::neither_port_policy_accepts_tcp_or_malformed_lookup_as_proof ... ok
+test preview::tests::sfo_reads_bounded_utf8_and_rejects_malformed_offsets ... ok
+test preview::tests::intake_retains_category_without_loading_artwork ... ok
+test tests::ambiguous_install_fails_closed ... ok
+test tests::diagnostics::ambiguous_non_json_install_is_never_replayed ... ok
+test preview::tests::invalid_art_never_invalidates_package ... ok
+test tests::bad_files ... ok
+test tests::diagnostics::callback_records_ranges_status_bytes_and_redacts_sensitive_input ... ok
+test tests::diagnostics::failed_lookup_is_not_a_task_error ... ok
+test tests::diagnostics::malformed_fields_never_masquerade_as_task_errors_or_completion ... ok
+test discovery::tests::bounded_in_flight_and_prompt_cancellation ... ok
+test tests::diagnostics::duplicate_task_after_successful_metadata_reads_is_not_a_package_404 ... ok
+test tests::diagnostics::no_error_variants_and_large_progress_counters ... ok
+test tests::diagnostics::rejected_install_records_code_without_echoing_receiver_text ... ok
+test tests::diagnostics::rejected_stop_retains_code_without_claiming_remote_cancellation ... ok
+test tests::diagnostics::task_error_preserves_all_32_bits ... ok
+test tests::diagnostics::tcp_only_and_wrong_peer_do_not_count_as_package_requests ... ok
+test tests::exact_package_path_allows_console_query_for_head_get_and_range ... ok
+test tests::legacy_and_modern_reports ... ok
+test preview::tests::synthetic_intake_cost_sample ... ok
+test tests::only_hosts_on_selected_private_network ... ok
+test tests::peer_token_traversal_restart ... ok
+test discovery::tests::cancel_udp_and_targeted_http_drops_operation ... ok
+test tests::queue::active_item_protected_and_stop_after_current_releases_queue ... ok
+test discovery::tests::silence_and_explicit_search_use_tcp ... ok
+test tests::diagnostics::console_error_after_first_poll_without_callback ... ok
+test tests::diagnostics::mock_download_with_appended_query_completes_after_one_submission ... ok
+test tests::queue::cancel_during_initialization_stops_known_task ... ok
+test tests::queue::cancel_during_completion_blocks_automatic_next ... ok
+test tests::queue::cancellation_does_not_start_next_item ... ok
+test discovery::tests::closed_and_silent_endpoints_expire ... ok
+test discovery::tests::late_status_cannot_extend_endpoint_budget_or_confirm_capabilities ... ok
+test discovery::tests::manual_and_discovery_agree_when_optional_status_is_silent ... ok
+test tests::pending_submission_streams_but_does_not_imply_completion ... ok
+test tests::queue::inaccessible_directory_does_not_hide_accessible_siblings ... ok
+test tests::queue::lexical_path_safety_and_normalization ... ok
+test tests::queue::initialization_never_masks_task_faults_or_malformed_statistics ... ok
+test tests::queue::lost_submission_blocks_start_until_operator_decides ... ok
+test discovery::tests::classic_path_accepts_slow_legacy_lookup_without_optional_get ... ok
+test tests::queue::multifile_append_dedup_order_and_removal ... ok
+test tests::queue::link_loop_and_explicit_link_roots_are_not_followed ... ok
+test tests::queue::hundreds_of_packages_keep_only_lightweight_references ... ok
+test tests::queue::recursive_scan_handles_missing_folders_mixed_case_and_malformed_files ... ok
+test tests::queue::rejection_stops_queue_and_retry_needs_explicit_start ... ok
+test discovery::tests::known_titles_prioritize_and_stop_after_success ... ok
+test discovery::tests::unknown_app_checks_both_ports_and_preserves_unverified_console ... ok
+test tests::cancellation_revokes_url_and_stops_task ... ok
+test tests::queue::sparse_large_reference_reopens_without_whole_file_read ... ok
+test tests::queue::stale_references_reject_changed_deleted_and_replaced_files ... ok
+test tests::queue::scan_cancellation_and_input_bound ... ok
+test discovery::tests::alternate_port_requires_status_for_raw_capabilities ... ok
+test tests::diagnostics::malformed_poll_retries_only_progress ... ok
+test tests::queue::weighted_summary_and_final_rate_inputs ... ok
+test tests::read_only::bad_sizes_preserve_presence_and_preflight ... ok
+test tests::read_only::explicit_get_log_never_enters_diagnostics ... ok
+test tests::read_only::invalid_data_is_unknown_never_absent ... ok
+test tests::read_only::legacy_sizes_and_unavailable_sentinels ... ok
+test tests::read_only::logs_fail_closed_on_status_type_size_and_encoding ... ok
+test tests::read_only::physical_rawblue_examples_and_invalid_ids ... ok
+test tests::mock_install_recovers_without_resubmitting ... ok
+test tests::reconnect_and_parallel_reads ... ok
+test tests::refuses_redirects_and_unbounded_or_unrelated_replies ... ok
+test tests::reject_special_windows_paths_before_opening ... ok
+test tests::remembered_target_is_rechecked_against_changed_subnet ... ok
+test tests::repeated_ranges_and_conditional_requests ... ok
+test tests::silent_receiver_times_out ... ok
+test tests::read_only::unreachable_or_silent_receiver_is_unknown ... ok
+test tests::unknown_version_is_not_inferred_from_port ... ok
+test tests::sparse_large_file_and_ranges ... ok
+test tests::queue::repeated_initialization_escalates_to_protocol_retry ... ok
+test tests::queue::drain_allows_late_query_then_revokes_listener ... ok
+test tests::queue::late_console_error_stops_automatic_queue ... ok
+test tests::queue::missing_completion_reply_is_uncertain ... ok
+test tests::queue::percentage_only_requires_manual_review ... ok
+test discovery::tests::targeted_budget_accepts_slow_lookup_but_bounds_silence ... ok
+test tests::queue::stalled_inflight_request_cannot_keep_listener_alive ... ok
+test tests::queue::rawblue_zero_percent_remains_progress_and_verifies_normally ... ok
+test tests::queue::stop_after_current_beats_automatic_advance ... ok
+test tests::queue::sequential_transfers_require_confirmation_and_submit_exactly_once ... ok
+test tests::queue::classic_immediate_completion_still_requires_a_second_exact_report ... ok
+test tests::queue::startup_shape_during_verification_is_uncertain ... ok
+test tests::queue::classic_initialization_recovers_and_allows_verified_advance ... ok
+test tests::queue::automatic_two_verified_transfers_same_receiver_once_each ... ok
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.09s
+running 25 tests
+test inventory::tests::cancellation_and_invalidation_discard_late_replies ... ok
+test receiver_logs::tests::copy_uses_aggregate_labels_only ... ok
+test receiver_logs::tests::requires_matching_confirmed_capability_even_on_default_port ... ok
+test tests::discovery_summary_is_opt_in_and_honors_late_cancellation ... ok
+test tests::idle_polls_clear_once_without_numbers ... ok
+test tests::preflight_verification_survives_completion ... ok
+test tests::protocol_log_is_opt_in_and_queue_overflow_is_reported ... ok
+test tests::receiver_checks_exclude_each_other_and_transfers ... ok
+test tests::taskbar_deduplicates_displayed_percentage_even_after_dropped_update ... ok
+test tests::windows_taskbar_smoke ... ignored, opens a native Windows taskbar test window
+test explorer_requires_authorized_existing_source ... ok
+test settings::tests::missing_interface_cannot_reconnect ... ok
+test settings::tests::loads_frozen_v041_settings_with_window_and_queue_preferences ... ok
+test inventory::tests::disabled_cancelled_or_changed_receivers_cannot_restart_or_accept_old_results ... ok
+test inventory::tests::requires_matching_validation_revision_and_idle_receiver ... ok
+test inventory::tests::running_auto_discarded_after_endpoint_edit_and_reverification ... ok
+test inventory::tests::one_lookup_per_title_reconciles_edits_and_preserves_partial_results ... ok
+test inventory::tests::submission_refresh_waits_for_transfer_and_confirmation ... ok
+test inventory::tests::unreachable_receiver_cuts_off_batch_until_reverified ... ok
+test inventory::tests::foreground_operation_cancels_inflight_check_before_reserving_receiver ... ok
+test settings::tests::remembered_endpoint_survives_form_edits_but_requires_live_validation ... ok
+test inventory::tests::additions_and_confirmed_scans_coalesce_and_defer_until_idle ... ok
+test inventory::tests::verification_coalesces_one_worker_for_both_profiles_and_checks_only_missing_titles ... ok
+test inventory::tests::changes_to_each_destination_field_clear_session ... ok
+test settings::tests::settings_round_trip_and_validate_without_opening_last_folder ... ok
+test result: ok. 24 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.08s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture
+running 1 test
+Native updates: 4 (10%, 50%, 100%, clear)
+test tests::windows_taskbar_smoke ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 4.58s
+
+cargo build --workspace --locked
+Finished `dev` profile [unoptimized] target(s) in 7.47s
+cargo build --workspace --release --locked
+Finished `release` profile [optimized] target(s) in 37.35s
+
+The standalone link fixture confirmed the Windows file symlink privilege was unavailable. Directory junction checks ran.
+Local Edge at 760 x 630, built assets with simulated IPC, passed. Verified native and TCP-only results, two selectable endpoints, idle and other-app console-only rows, literal markup in hostname, replacement of native results, logging opt-in, Classic selection and fresh test, reconnect, checks, queue filters and safe log text. No transfer started.
+Network advisory refresh, Node subprocesses and interactive Windows checks used approved access after sandbox restrictions where applicable.
+Portable script passed on retry with permission to spawn Cargo for license collection. Both external hashes and 16 internal hashes verified. Executable and loader match build and SBOM. Previous distribution manifests passed.

@@ -305,6 +305,37 @@ dialog::backdrop {
 .settings .fields label:nth-child(4) {
   grid-column: 2/4;
 }
+.discover {
+  margin-top: 6px;
+}
+.finder progress {
+  width: 100%;
+  accent-color: var(--mint);
+  margin-top: 12px;
+}
+.console-hit {
+  display: grid;
+  gap: 6px;
+  padding: 12px 4px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.console-hit small {
+  color: var(--muted);
+}
+.finder .results button {
+  flex-wrap: wrap;
+  white-space: normal;
+  height: auto;
+  width: 100%;
+  margin-bottom: 6px;
+  min-height: 42px;
+}
+.finder p {
+  overflow-wrap: anywhere;
+}
+.finder .bottom,
 .settings .bottom {
   margin-top: 18px;
 }
@@ -492,6 +523,53 @@ dialog {
 }
 .item .ok {
   color: var(--success);
+}
+.item .console-result {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: #c1d2e4;
+}
+.item .console-result.warning {
+  color: var(--warn);
+  font-weight: 600;
+}
+.filter {
+  width: 174px;
+  min-height: 27px;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.handle[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.receiver-logs {
+  width: min(800px, 92vw);
+}
+.receiver-logs pre {
+  background: #0b1219;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  height: min(48vh, 430px);
+  font:
+    12px/1.55 Consolas,
+    monospace;
+  user-select: none;
+}
+.check-summary {
+  min-width: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  .tools .mode {
+    display: none;
+  }
 }
 .item progress {
   margin-top: 5px;

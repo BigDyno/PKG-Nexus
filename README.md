@@ -2,9 +2,11 @@
 
 # PKG Nexus
 
-**Windows x64 · v1.0.0 · Rust + Tauri**
+**Windows x64 · v1.1.0 · Rust + Tauri**
 
-**[Official website](https://pkg-nexus.dvdata.ca/)** · [Download centre](https://pkg-nexus.dvdata.ca/download/) · [Setup guide](https://pkg-nexus.dvdata.ca/guide/) · [GitHub release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.0.0)
+**Automatic Console Check is on by default.** Disable it under Settings → Console intelligence before verification if you want manual checks only. Checks send queued title IDs to the selected receiver over unencrypted LAN HTTP. See the [v1.1.0 release notes](docs/release/RELEASE-NOTES.md) for changes and limitations. Screenshots show the earlier v1.0.0 interface.
+
+**[Official website](https://pkg-nexus.dvdata.ca/)** · [Download centre](https://pkg-nexus.dvdata.ca/download/) · [Setup guide](https://pkg-nexus.dvdata.ca/guide/) · [GitHub releases](https://github.com/BigDyno/PKG-Nexus/releases)
 
 PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Windows PC to a compatible Remote Package Installer (RPI) on your console. Build a queue, review its order and monitor each transfer over a trusted private network.
 
@@ -14,6 +16,7 @@ PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Wi
 
 ## What you can do
 
+- Discover a PS4 or reconnect to the last verified receiver. Check queued titles and dependencies before starting a transfer.
 - Drop files or folders, preview scan results and reorder the queue. Transfers run one at a time.
 - Identify base games, updates and DLC by category, version and embedded artwork. Related packages can share cached artwork without a network lookup.
 - Inspect package details, copy a filename or title ID and reveal a selected file in Explorer.
@@ -30,8 +33,8 @@ Windows x64 with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.c
 
 | Receiver | PKG Nexus profile | Port | Evidence |
 | --- | --- | --- | --- |
-| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Physically transfer-tested on PS4 Pro. |
-| flatz v1.02 | Classic | 12800 | Physically transfer-tested on PS4 Pro. |
+| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
+| flatz v1.02 | Classic | 12800 | Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
 | rawblue33 V3.53 | rawblue33 | 12801 is the profile default. Verify on receiver. | Hardware unverified. |
 | Other versions and forks | As applicable | Verify on receiver | Unverified. |
 
@@ -41,7 +44,7 @@ See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical valida
 
 ## Install and transfer
 
-1. Open the [v1.0.0 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.0.0). Choose `PKG-Nexus-v1.0.0-windows-x64.zip` and `SHA256SUMS.txt`. Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
+1. Obtain `PKG-Nexus-v1.1.0-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.1.0 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.0). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
 2. Extract the entire ZIP to a new folder you control. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Run the executable as a normal user. No development tools or installer are required.
 3. Open **Console**, choose the PC interface on the PS4's private subnet, enter the console IP, receiver and port, then choose **Test connection**. The verification time records a past check.
 4. Use **Add files**, **Scan folder** or drag and drop. Review folder matches before adding them. Enable recursive scanning in Settings if needed. Right-click a row or press Shift+F10 for details and actions.
@@ -51,10 +54,32 @@ See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical valida
 To check the ZIP in PowerShell, run
 
 ```powershell
-Get-FileHash .\PKG-Nexus-v1.0.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PKG-Nexus-v1.1.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Use local drives or a trusted SMB share accessible to the current Windows account. PKG Nexus streams directly from the selected file. Speed depends on source storage, network conditions and receiver behavior. Keep the share connected during transfer.
+
+## Discover Console and reconnect
+
+Open **Console** or **Settings**, select the PC interface on a trusted network you have permission to check, then choose **Discover Console**. One [native PS4 search](docs/development/NATIVE-DISCOVERY.md) broadcasts on UDP 987. The app verifies responding consoles on TCP 12800 and 12801. With no usable replies it checks those ports across the selected subnet. Silence leaves power state unknown. If a console is missing, **Search Network** replaces native results with a fresh TCP search. Only verified receivers can be selected. Cancel with the button or Escape. Compare the address with the PS4 before choosing **Select**. Selection saves the connection settings and runs a fresh test. Starting a transfer remains a separate action.
+
+Discovery requires a subnet with at most 254 usable hosts. Enter the IP, profile and port manually on larger networks or if the receiver is slow, uses another port or lacks a compatible status reply. **Classic compatible · Version unknown** means the application lookup passed without confirmed rawblue33 identity. Only a native rawblue33 hint enables optional status on 12800 during discovery. For other mappings choose the profile manually and test. Receiver names and versions cannot authenticate a device. Enable **Settings → Protocol log** before discovery for [aggregate diagnostics](docs/guides/DIAGNOSTICS.md).
+
+The last successfully verified endpoint and PC interface address are restored on launch. **Reconnect** runs one targeted validation. Check the IP carefully after DHCP changes. If disconnected, refresh adapters, select the current interface and use discovery or manual entry. Startup never contacts a receiver.
+
+## Console intelligence
+
+Confirm the address before testing or starting a queue. Verification, package additions, confirmed folder imports and a potentially changed console after transfer schedule a read-only check when idle. Each new eligible title ID is queried once per batch. **Cancel check** stops the batch. Use **Check Console** or **Refresh check** to query all current titles manually. Automatic checking stops on a connection failure until revalidation. The footer counts unique titles.
+
+- **Present** means the receiver found the title. **Base present** says nothing about the specific update or DLC. Open **View package details** for receiver-reported application size when available.
+- **Base queued** means a matching base is pending earlier in the queue. **Base queued later** and **Base not found** are advisory warnings. You control the order and all transfers.
+- **Unknown** means classification, title data or a lookup was unavailable. **Not checked** means no current result. Reordering updates warnings immediately.
+
+**Title present** and **Title not found** show base games only. **Base present** shows dependent updates and DLC. Other filters show dependency warnings or unknown and unchecked rows. Selection and removal apply to visible rows. Switch to **All packages** to reorder or clear. Transfer order and totals always cover the full queue.
+
+Results stay in memory. Receiver revalidation, destination changes and transfer start invalidate the cache. Refresh after changes made outside PKG Nexus. No check installs, skips or removes packages.
+
+Under **Activity**, PC diagnostics work with either profile. After a connection test confirms rawblue33 V3.58 log support, open **Receiver logs** and choose **Refresh Receiver Logs**. Treat the history as untrusted and private. **Copy sanitized summary** copies aggregate counts only. Classic supports automatic checks, remembered settings and filtering without receiver logs or exact version reporting.
 
 ## Queue modes
 
@@ -88,7 +113,7 @@ See [Troubleshooting](docs/guides/TROUBLESHOOTING.md) for receiver-specific step
 
 RPI and package downloads use unencrypted HTTP. IP checks cannot authenticate a console cryptographically. Use a trusted LAN, never forward ports and avoid untrusted shares. The app has no telemetry or online artwork service. Settings include private paths and addresses. Review screenshots, clipboard history and log excerpts before sharing. Read [Security](SECURITY.md) and the [threat model](docs/security/THREAT-MODEL.md).
 
-One console and one active transfer. Private IPv4 only. Up to 2,048 queued packages. One scan can check 100,000 entries and 4,096 directories for 2,048 candidates. Use smaller folders if the limit is reached. Network shares use the current account. Slow storage can delay cancellation until the current OS operation returns. No library, persistent resume, split packages, discovery, public URLs, payloads, installers for the receiver, or background service. Basic header checks cannot establish authenticity, ownership or installability.
+One selected receiver and one active transfer. A sleeping PS4 may be silent. Discovery never wakes a console. Private IPv4 only. Up to 2,048 queued packages. One scan can check 100,000 entries and 4,096 directories for 2,048 candidates. Use smaller folders if the limit is reached. Network shares use the current account. Slow storage can delay cancellation until the current OS operation returns. No library, persistent resume, split packages, public URLs, payloads, installers for the receiver, or background service. Basic header checks cannot establish authenticity, ownership or installability.
 
 ## Build from source
 
@@ -101,7 +126,7 @@ cargo build --locked --workspace
 .\target\debug\pkg-nexus.exe
 ```
 
-Use `npm.cmd run desktop` to rebuild the frontend and run from source. To package the tested GNU target run `.\scripts\portable.ps1`. Include the Rust standard-library copyright notice in the toolchain and review the bundled MinGW notices if changing toolchains. It builds the frontend and release executable, collects notices and writes the ZIP, CycloneDX inventory and external checksum manifest in `artifacts`. Internet access is used for dependency acquisition and auditing during development. The application bundles its assets and has no hosted service.
+Use `npm.cmd run desktop` to rebuild the frontend and run from source. To package the tested GNU target run `.\scripts\portable.ps1`. Include the Rust standard-library copyright notice in the toolchain and review the bundled MinGW notices if changing toolchains. It builds the frontend and release executable, collects notices and writes the ZIP, CycloneDX inventory and external checksum manifest in `artifacts/v1.1.0/`. Internet access is used for dependency acquisition and auditing during development. The application bundles its assets and has no hosted service.
 
 See [Architecture and compatibility](docs/architecture/ARCHITECTURE.md), [Testing](docs/development/TESTING.md), [Security](SECURITY.md), [Threat model](docs/security/THREAT-MODEL.md), [Notices](THIRD-PARTY-NOTICES.md), [Roadmap](docs/development/ROADMAP.md) and [Changelog](CHANGELOG.md).
 

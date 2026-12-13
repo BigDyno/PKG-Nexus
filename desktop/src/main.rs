@@ -6,6 +6,8 @@ use nexus_engine::{
     run,
     scan::{self, Candidate, Counts},
 };
+mod inventory;
+mod receiver_logs;
 mod settings;
 use serde::{Deserialize, Serialize};
 use settings::Saved;
@@ -63,7 +65,9 @@ impl Taskbar {
 #[derive(Default)]
 struct Model {
     taskbar: Taskbar,
+    inventory: inventory::Inventory,
     verified: Option<(Settings, u64)>,
+    detection: Option<Detection>,
     queue: Queue,
     config: Option<Settings>,
     prefs: Saved,
@@ -73,6 +77,8 @@ struct Model {
     counts: Counts,
     results: Vec<Candidate>,
     testing: bool,
+    discovery_cancel: Option<oneshot::Sender<()>>,
+    discovery_progress: Option<(nexus_engine::discovery::Stage, usize, usize)>,
     confirming: bool,
     cancel: Option<oneshot::Sender<()>>,
     report: Option<Report>,
@@ -193,10 +199,15 @@ struct Settings {
     recursive: bool,
     #[serde(default)]
     automatic: bool,
+    #[serde(default = "enabled")]
+    auto_check: bool,
     #[serde(default)]
     notify: bool,
     #[serde(default, skip_serializing)]
     diagnostics: bool,
+}
+fn enabled() -> bool {
+    true
 }
 impl Settings {
     fn receiver(&self, log: Option<ProtocolLog>) -> Result<Receiver> {
@@ -216,23 +227,102 @@ impl Settings {
     }
 }
 
-#[tauri::command]
-async fn test_connection(state: State<'_, Shared>, settings: Settings) -> Result<Detection> {
-    let log = {
-        let mut s = state.lock().unwrap();
-        if s.queue.active.is_some() || s.queue.paused || s.testing {
+impl Model {
+    fn begin_receiver_check(&mut self) -> Result<()> {
+        if self.queue.active.is_some() || self.queue.paused || self.testing || self.confirming {
             return Err(Fault::Busy);
         }
-        s.testing = true;
+        self.testing = true;
+        Ok(())
+    }
+    fn cancel_discovery(&mut self) {
+        if let Some(tx) = self.discovery_cancel.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+#[tauri::command]
+async fn discover_consoles(
+    state: State<'_, Shared>,
+    local: String,
+    network_only: bool,
+    diagnostics: bool,
+) -> Result<Vec<nexus_engine::discovery::Hit>> {
+    let local = local.parse().map_err(|_| Fault::Interface)?;
+    inventory::yield_to_user(&state).await;
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut s = state.lock().unwrap();
+        s.begin_receiver_check()?;
+        s.discovery_cancel = Some(tx);
+    }
+    let mut stats = nexus_engine::discovery::Stats::default();
+    let result = nexus_engine::discovery::discover(
+        local,
+        network_only,
+        rx,
+        |stage, done, total| {
+            state.lock().unwrap().discovery_progress = Some((stage, done, total));
+        },
+        &mut stats,
+    )
+    .await;
+    let mut s = state.lock().unwrap();
+    s.finish_discovery(result, stats, diagnostics)
+}
+
+impl Model {
+    fn finish_discovery(
+        &mut self,
+        result: Result<Vec<nexus_engine::discovery::Hit>>,
+        stats: nexus_engine::discovery::Stats,
+        diagnostics: bool,
+    ) -> Result<Vec<nexus_engine::discovery::Hit>> {
+        self.testing = false;
+        self.discovery_progress = None;
+        let result = if self.discovery_cancel.take().is_none() {
+            Err(Fault::Cancelled)
+        } else {
+            result
+        };
+        if diagnostics && let Some(log) = &self.protocol {
+            log.write(stats.summary(result.as_ref().err().copied()));
+        }
+        result
+    }
+}
+
+#[tauri::command]
+fn cancel_discovery(state: State<Shared>) {
+    state.lock().unwrap().cancel_discovery();
+}
+
+#[tauri::command]
+async fn test_connection(state: State<'_, Shared>, settings: Settings) -> Result<Detection> {
+    inventory::yield_to_user(&state).await;
+    let (log, generation) = {
+        let mut s = state.lock().unwrap();
+        s.begin_receiver_check()?;
+        s.verified = None;
+        s.detection = None;
+        s.inventory.invalidate();
         s.record("Testing", None);
-        s.protocol.clone()
+        (s.protocol.clone(), s.inventory.generation())
     };
     let result = async { settings.receiver(log)?.probe().await }.await;
     let mut s = state.lock().unwrap();
     s.testing = false;
-    s.verified = result.is_ok().then(|| (settings, timestamp()));
+    if s.inventory.generation() != generation || !s.prefs.settings.same_receiver(&settings) {
+        return Err(Fault::Cancelled);
+    }
     match &result {
-        Ok(_) => s.record("Connected", None),
+        Ok(d) => {
+            s.detection = Some(d.clone());
+            s.mark_verified(settings);
+            s.save();
+            s.record("Connected", None);
+        }
         Err(e) => s.record("ConnectionFailed", Some(*e)),
     }
     result
@@ -248,11 +338,17 @@ impl Model {
             self.record("SettingsFailed", Some(Fault::Settings));
         }
     }
+    fn mark_verified(&mut self, settings: Settings) {
+        self.prefs.remember(&settings);
+        self.verified = Some((settings, timestamp()));
+        self.request_check();
+    }
     fn insert(&mut self, files: Vec<nexus_engine::PackageRef>) -> Result<()> {
         let count = files.len();
         let added = self.queue.append(files)?;
         self.counts.duplicates += count - added;
         if added != 0 {
+            self.request_check();
             self.record("Added", None);
         }
         Ok(())
@@ -261,8 +357,9 @@ impl Model {
         // Submitting is reached only after a successful receiver probe.
         if report.stage == Stage::Submitting
             && self.report.is_none_or(|r| r.stage != Stage::Submitting)
+            && let Some(config) = self.config.clone()
         {
-            self.verified = self.config.clone().map(|config| (config, timestamp()));
+            self.mark_verified(config);
         }
         if self
             .report
@@ -284,7 +381,11 @@ impl Model {
 
 #[derive(Serialize)]
 struct View {
+    inventory: inventory::Snapshot,
+    remembered: bool,
+    discovery_progress: Option<(nexus_engine::discovery::Stage, usize, usize)>,
     verified: Option<(Settings, u64)>,
+    detection: Option<Detection>,
     summary: nexus_engine::queue::Summary,
     revision: u64,
     rows: Option<Vec<Row>>,
@@ -304,10 +405,26 @@ struct View {
 }
 
 #[tauri::command]
-fn snapshot(window: tauri::Window, state: State<Shared>, revision: Option<u64>) -> View {
+fn snapshot(
+    window: tauri::Window,
+    state: State<Shared>,
+    revision: Option<u64>,
+    inventory_revision: Option<u64>,
+) -> View {
     let mut s = state.lock().unwrap();
+    // The existing UI tick only dispatches previously queued, one-shot events.
+    if let Some(job) = s.take_auto(std::time::Instant::now()) {
+        let shared = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = job.run(&shared).await;
+        });
+    }
     let q = &s.queue;
     let view = View {
+        remembered: s.prefs.remembered(),
+        detection: s.detection.clone(),
+        inventory: s.inventory.snapshot(inventory_revision),
+        discovery_progress: s.discovery_progress,
         verified: s.verified.clone(),
         summary: q.summary(),
         revision: q.revision,
@@ -430,7 +547,12 @@ fn preferences(state: State<Shared>) -> Settings {
 #[tauri::command]
 fn save_settings(state: State<Shared>, settings: Settings) {
     let mut s = state.lock().unwrap();
+    s.receiver_changed(&settings);
+    let enabling = !s.prefs.settings.auto_check && settings.auto_check;
     s.prefs.update(settings);
+    if enabling {
+        s.request_check();
+    }
     s.save();
 }
 #[tauri::command]
@@ -451,6 +573,7 @@ fn select(shared: Shared, input: Input) -> Result<()> {
         if s.scan.is_some() || !s.results.is_empty() {
             return Err(Fault::Busy);
         }
+        s.defer_auto();
         s.scan = Some(cancel.clone());
         s.scan_id += 1;
         s.counts = Counts::default();
@@ -572,7 +695,13 @@ fn edit(state: State<Shared>, op: Edit) -> Result<()> {
 }
 
 #[tauri::command]
-fn start(state: State<Shared>, settings: Settings, revision: u64, confirm: bool) -> Result<()> {
+async fn start(
+    state: State<'_, Shared>,
+    settings: Settings,
+    revision: u64,
+    confirm: bool,
+) -> Result<()> {
+    inventory::yield_to_user(&state).await;
     let shared = state.inner().clone();
     let (sender, cancel) = oneshot::channel();
     let (receiver, file) = {
@@ -587,6 +716,17 @@ fn start(state: State<Shared>, settings: Settings, revision: u64, confirm: bool)
         };
         let receiver = config.receiver(s.protocol.clone())?;
         let file = s.queue.begin(revision, confirm)?;
+        // A manual continuation belongs to the same session, including its pending refresh.
+        if !confirm {
+            s.inventory.invalidate();
+        }
+        if !s
+            .verified
+            .as_ref()
+            .is_some_and(|(v, _)| v.same_receiver(&config))
+        {
+            s.detection = None;
+        }
         s.config = Some(config);
         s.cancel = Some(sender);
         s.report = None;
@@ -718,6 +858,7 @@ fn main() {
             if let WindowEvent::CloseRequested{api,..}=event{
                 let shared=window.state::<Shared>().inner().clone();
                 let mut s=shared.lock().unwrap();
+                s.cancel_discovery();
                 if s.queue.active.is_some()||s.queue.paused||s.confirming{
                     api.prevent_close();
                     if s.confirming{return;}
@@ -731,7 +872,7 @@ fn main() {
                         if answer==rfd::MessageDialogResult::Yes{shared.lock().unwrap().save();let _=window.destroy();}
                         shared.lock().unwrap().confirming=false;
                     });
-                } else {s.save();}
+                } else {s.inventory.invalidate();s.save();}
             }
             if let WindowEvent::DragDrop(drag) = event {
                 let state = window.state::<Shared>();
@@ -748,7 +889,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             snapshot,artwork,package_folder,show_logs,
             adapters,
-            test_connection,
+            test_connection, discover_consoles, cancel_discovery,
+            inventory::check_console, inventory::cancel_console_check, receiver_logs::receiver_logs,
             choose,
             cancel_scan, preferences, save_settings, results, include, edit, start, stop_after,
             cancel
@@ -805,6 +947,26 @@ mod tests {
     }
 
     #[test]
+    fn receiver_checks_exclude_each_other_and_transfers() {
+        let mut s = Model::default();
+        s.queue.active = Some(7);
+        assert_eq!(s.begin_receiver_check(), Err(Fault::Busy));
+        s.queue.active = None;
+        s.queue.paused = true;
+        assert_eq!(s.begin_receiver_check(), Err(Fault::Busy));
+        s.queue.paused = false;
+        s.begin_receiver_check().unwrap();
+        let (tx, mut rx) = oneshot::channel();
+        s.discovery_cancel = Some(tx);
+        assert_eq!(s.begin_receiver_check(), Err(Fault::Busy));
+        s.cancel_discovery();
+        assert_eq!(rx.try_recv(), Ok(()));
+        // Keep start locked until the in-flight requests actually drop.
+        assert!(s.testing);
+        assert_eq!(s.begin_receiver_check(), Err(Fault::Busy));
+    }
+
+    #[test]
     fn idle_polls_clear_once_without_numbers() {
         let mut bar = Taskbar::default();
         for pct in [0., 15., 100.] {
@@ -856,6 +1018,35 @@ mod tests {
         });
         assert!(model.verified.is_some());
     }
+    #[test]
+    fn discovery_summary_is_opt_in_and_honors_late_cancellation() {
+        let (tx, rx) = sync_channel(2);
+        let mut s = Model {
+            protocol: Some(ProtocolLog {
+                tx,
+                failed: Arc::default(),
+                dropped: Arc::default(),
+            }),
+            ..Default::default()
+        };
+        for diagnostics in [false, true] {
+            s.begin_receiver_check().unwrap();
+            let (cancel, _) = oneshot::channel();
+            s.discovery_cancel = Some(cancel);
+            s.discovery_progress = Some((nexus_engine::discovery::Stage::Network, 1, 2));
+            s.cancel_discovery();
+            let result = s.finish_discovery(Ok(vec![]), Default::default(), diagnostics);
+            assert_eq!(result.unwrap_err(), Fault::Cancelled);
+            assert!(!s.testing && s.discovery_progress.is_none());
+            if diagnostics {
+                let line = rx.try_recv().unwrap();
+                assert!(line.contains("discovery result=cancelled"));
+                assert!(line.contains("accepted=0"));
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
     #[test]
     fn protocol_log_is_opt_in_and_queue_overflow_is_reported() {
         let (tx, rx) = sync_channel(1);

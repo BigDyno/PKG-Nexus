@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  discoveryStatus, consoleRows,
+  visibleRows,
+  visibleSelection,
+  selectVisible,
+  consoleSummary,
   fallback,
   average,
   artSource,
@@ -174,4 +179,167 @@ test("Stepped MiB/s scale contains peaks and unavailable averages stay blank", (
   assert.equal(scale([{ ms: 1, rate: 65 * 1048576 }]), 128);
   assert.equal(average(1000, 0), null);
   assert.equal(average(1000, 2000), 500);
+});
+
+const pkg = (id, category, tid = "TEST00001", status = "Pending") => ({
+  id,
+  status,
+  meta: {
+    category,
+    content_id: "IV0000-" + tid + "_00-" + String(id).padStart(16, "0"),
+  },
+});
+const base = pkg(1, "gd"),
+  update = pkg(2, "gp"),
+  dlc = pkg(3, "ac");
+const missing = { TEST00001: "Absent" };
+const present = { TEST00001: { Present: { bytes: "15444041728" } } };
+
+test("one reported application per title, updates and DLC describe only the base", () => {
+  const info = consoleRows([update, dlc, base], present);
+  assert.equal(info.total, 1);
+  assert.equal(info.present, 1);
+  assert.equal(info.indicators.get(1).label, "Present");
+  assert.equal(info.indicators.get(1).bytes, "15444041728");
+  for (const id of [2, 3]) {
+    assert.equal(info.indicators.get(id).label, "Base present");
+    assert.match(info.indicators.get(id).hint, /does not confirm/);
+  }
+});
+
+test("live queue order, removal and inactive bases recalculate dependencies", () => {
+  const labels = (rows) =>
+    Array.from(consoleRows(rows, missing).indicators.values(), (v) => v.label);
+  assert.deepEqual(labels([update, base, dlc]), [
+    "Base queued later",
+    "Not found",
+    "Base queued",
+  ]);
+  assert.deepEqual(labels([base, update, dlc]), [
+    "Not found",
+    "Base queued",
+    "Base queued",
+  ]);
+  assert.deepEqual(labels([update, dlc]), ["Base not found", "Base not found"]);
+  for (const status of [
+    "Skipped",
+    "Failed",
+    "ReportedComplete",
+    "Cancelled",
+    "Uncertain",
+  ]) {
+    const info = consoleRows([{ ...base, status }, update], missing);
+    assert.equal(info.indicators.get(2).label, "Base not found");
+    assert.equal(info.indicators.get(2).warning, true);
+  }
+  assert.equal(
+    consoleRows([update, base], missing).indicators.get(2).warning,
+    true,
+  );
+  assert.equal(
+    consoleRows([base, dlc], missing).indicators.get(3).warning,
+    undefined,
+  );
+});
+
+test("unavailable metadata and failed lookups cannot assert a missing dependency", () => {
+  const info = consoleRows([pkg(7, null), pkg(8, "ac", "invalid"), base, dlc], {
+    TEST00001: "Unknown",
+  });
+  for (const indicator of info.indicators.values()) {
+    assert.equal(indicator.label, "Unknown");
+    assert.equal(indicator.warning, undefined);
+  }
+  assert.equal(consoleRows([dlc], {}).indicators.get(3).label, "Not checked");
+  assert.equal(
+    consoleRows([pkg(7, null), update], missing).indicators.get(2).label,
+    "Base not found",
+  );
+});
+
+test("new rows reuse results only by title and the summary counts partial outcomes once", () => {
+  const info = consoleRows(
+    [base, dlc, pkg(4, "gd", "TEST00002"), pkg(5, "gp", "TEST00003")],
+    {
+      ...present,
+      TEST00002: "Unknown",
+      TEST00004: "Absent",
+    },
+  );
+  assert.equal(info.indicators.get(3).label, "Base present");
+  assert.equal(info.indicators.get(5).label, "Not checked");
+  assert.deepEqual(
+    [info.total, info.present, info.absent, info.unknown, info.unchecked],
+    [3, 1, 0, 1, 1],
+  );
+  assert.match(
+    consoleSummary(info, { phase: "Completed", checked: 1234 }, true),
+    /Partial.*1 unknown.*1 not checked/,
+  );
+});
+
+test("console summary distinguishes progress, verification, cancellation and stale results", () => {
+  const info = consoleRows([base], {});
+  assert.match(consoleSummary(info, undefined, false), /Test connection/);
+  assert.match(
+    consoleSummary(info, { phase: "Checking", progress: [2, 8] }, true),
+    /2\/8/,
+  );
+  assert.match(consoleSummary(info, { phase: "Cancelled" }, true), /cancelled/);
+  assert.match(consoleSummary(info, { phase: "Stale" }, true), /stale/);
+  assert.match(
+    consoleSummary(consoleRows([pkg(7, "gd", "bad")], {}), undefined, true),
+    /No eligible/,
+  );
+});
+
+test("base presence filters distinguish dependencies without changing execution order", () => {
+  const rows = [update, base, dlc, pkg(5, null), pkg(6, "gd", "TEST00002")];
+  const filter = (result, name) =>
+    visibleRows(rows, consoleRows(rows, result).indicators, name).map(
+      (x) => x.id,
+    );
+  assert.deepEqual(filter(present, "Title present"), [1]);
+  assert.deepEqual(filter(present, "Base present"), [2, 3]);
+  assert.deepEqual(filter(missing, "Title not found"), [1]);
+  assert.deepEqual(filter(missing, "Dependency warnings"), [2]);
+  assert.deepEqual(filter(missing, "Unknown or unchecked"), [5, 6]);
+  assert.deepEqual(filter(present, "All packages"), [2, 1, 3, 5, 6]);
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    [2, 1, 3, 5, 6],
+  );
+});
+test("bulk removal intersects live visibility and excludes the active package", () => {
+  const rows = [update, base, dlc];
+  const selection = new Set([1, 2, 3, 4]);
+  const visible = visibleRows(
+    rows,
+    consoleRows(rows, present).indicators,
+    "Base present",
+  );
+  assert.deepEqual(visibleSelection(visible, selection, 2), [3]);
+  assert.deepEqual(visibleSelection([], selection, null), []);
+  assert.deepEqual([...selectVisible(visible, selection, false)], [1, 4]);
+  assert.deepEqual([...selectVisible(visible, new Set(), true)], [2, 3]);
+  assert.deepEqual([...selection], [1, 2, 3, 4]);
+});
+test("unique title counts and disconnection are explicit", () => {
+  const info = consoleRows([base, update, dlc], present);
+  assert.match(
+    consoleSummary(info, { phase: "Completed" }, true),
+    /complete.*1 title present.*0 titles not found/,
+  );
+  assert.match(
+    consoleSummary(info, { phase: "Unavailable" }, false),
+    /Receiver unavailable/,
+  );
+});
+
+test("discovery distinguishes silence, device-only and verified endpoints", () => {
+  assert.match(discoveryStatus([], false), /No consoles/);
+  assert.doesNotMatch(discoveryStatus([], true), /No consoles/);
+  const device = { receivers: [] };
+  assert.match(discoveryStatus([device], false), /No receiver verified/);
+  assert.match(discoveryStatus([device, { receivers: [{}, {}] }], false), /2.*Select/);
 });

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 · 2026-12-13
+
+- **Discover Console** finds nearby PS4s on the selected private network and verifies Remote Package Installer before offering selection. A TCP search runs when native discovery finds no usable consoles. Choose **Search Network** to look for additional receivers.
+- **Reconnect** checks the last verified destination. Startup restores the address without contacting the console. Manual setup still supports custom ports.
+- **Automatic Console Check** is on by default. After verification, it checks distinct queued title IDs over unencrypted LAN HTTP when idle. Disable it in Settings before connecting for manual checks only. Cancel or refresh checks at any time while idle.
+- See whether a title or its base is present, spot updates and DLC queued before their base, and filter the queue for review. Filters leave the full transfer order intact. Package details show receiver-reported size when available.
+- Classic remains compatible when optional identification is unavailable. Confirmed rawblue33 V3.58 receivers offer on-demand history in Activity with a counts-only copy option. Optional discovery logging records aggregate results.
+- Manual confirmation remains the default. **Auto advance** is experimental and opt-in. Check installation separately in PS4 Downloads.
+
 ## 1.0.0 · 2026-12-12
 
 Initial stable version prepared locally after the operator verified rc.2 on both tested receivers. Includes the Precision Dark queue, local and SMB streaming, optional experimental advancement, bounded artwork previews, transfer diagnostics and native Windows integration. The runtime is unchanged from rc.2 apart from the version. The portable ZIP now has a versioned top-level folder. Release materials include a CycloneDX SBOM and separate SHA-256 manifest.

@@ -22,7 +22,9 @@ try {
 
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
 $name = "PKG-Nexus-v$version-windows-x64"
-$dir = Join-Path 'artifacts' $name
+# Keep each release separate so earlier manifests and inventories survive.
+$output = "artifacts/v$version"
+$dir = Join-Path $output $name
 $zip = "$dir.zip"
 $exe = 'target\release\pkg-nexus.exe'
 $loader = 'target\release\WebView2Loader.dll'
@@ -51,7 +53,7 @@ $rustNotice = Join-Path (rustc --print sysroot) 'share/doc/rust/COPYRIGHT-librar
 Copy-Item -LiteralPath $rustNotice -Destination (Join-Path $licenses 'Rust-COPYRIGHT-library.html') -Force
 node scripts/notices.mjs (Join-Path $licenses 'DEPENDENCY-LICENSES.txt')
 if ($LASTEXITCODE) { throw 'License collection failed.' }
-node scripts/sbom.mjs artifacts/SBOM.cdx.json
+node scripts/sbom.mjs "$output/SBOM.cdx.json"
 if ($LASTEXITCODE) { throw 'SBOM generation failed.' }
 
 # Build from an allowlist so that older files in staging cannot enter the archive.
@@ -75,6 +77,6 @@ try {
 } finally { $stream.Dispose() }
 # Only assets uploaded to GitHub. The independent review archive has a separate hash.
 @("$((Get-FileHash $zip).Hash)  $name.zip",
-  "$((Get-FileHash artifacts/SBOM.cdx.json).Hash)  SBOM.cdx.json") |
-    Set-Content artifacts/SHA256SUMS.txt -Encoding ASCII
+  "$((Get-FileHash "$output/SBOM.cdx.json").Hash)  SBOM.cdx.json") |
+    Set-Content "$output/SHA256SUMS.txt" -Encoding ASCII
 Get-Item $zip
