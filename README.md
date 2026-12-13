@@ -10,6 +10,8 @@ PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Wi
 
 ![PKG Nexus with four synthetic packages in the transfer queue](docs/screenshots/queue.png)
 
+[Documentation index](docs/README.md) · [Security reporting](SECURITY.md)
+
 ## What you can do
 
 - Drop files or folders, preview scan results and reorder the queue. Transfers run one at a time.
@@ -35,7 +37,7 @@ Windows x64 with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.c
 
 [rawblue33 releases](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases) lists V3.58 under the V3.53 project name. [flatz source](https://github.com/flatz/ps4_remote_pkg_installer) is the developer repository. [PKG-Zone](https://pkg-zone.com/details/FLTZ00003) is a third-party listing for Remote PKG Installer v1.02 (FLTZ00003). Obtain the receiver separately. Neither receiver is bundled.
 
-See the [protocol notes](ARCHITECTURE.md) and [physical validation record](PHYSICAL-VALIDATION.md) for the limits of this evidence.
+See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical validation record](docs/release/PHYSICAL-VALIDATION.md) for the limits of this evidence.
 
 ## Install and transfer
 
@@ -62,7 +64,7 @@ The summary excludes skipped rows from the transfer workload. Failed or cancelle
 
 ## Understanding progress
 
-For a diagnostic run, enable **Protocol log** in **Settings** before testing or submitting. It starts off each time you launch the app. The [diagnostic guide](DIAGNOSTICS.md) explains how to read `%LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log`. Error codes, task ID and package connection status are also available in the UI with tracing off.
+For a diagnostic run, enable **Protocol log** in **Settings** before testing or submitting. It starts off each time you launch the app. The [diagnostic guide](docs/guides/DIAGNOSTICS.md) explains how to read `%LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log`. Error codes, task ID and package connection status are also available in the UI with tracing off.
 
 The bar, received bytes and ETA reflect RPI data. A dash indicates unavailable data. During retries, the bar retains the last report. **PC bytes served** counts HTTP body bytes produced, including repeats, probes and buffered bytes. Throughput averages that counter over roughly five seconds. Completion describes the receiver's transfer report. Verify installation on the PS4.
 
@@ -80,11 +82,11 @@ A dropped HTTP request can restart with a byte range while the session is active
 | File changed or unavailable | Restore access to the share or remove and re-add the file after verifying it. |
 | Missing artwork | Protected, malformed or unsupported entries and ambiguous base matches use local fallback artwork. |
 
-See [Troubleshooting](TROUBLESHOOTING.md) for receiver-specific steps.
+See [Troubleshooting](docs/guides/TROUBLESHOOTING.md) for receiver-specific steps.
 
 ## Privacy and limits
 
-RPI and package downloads use unencrypted HTTP. IP checks cannot authenticate a console cryptographically. Use a trusted LAN, never forward ports and avoid untrusted shares. The app has no telemetry or online artwork service. Settings include private paths and addresses. Review screenshots, clipboard history and log excerpts before sharing. Read [Security](SECURITY.md) and the [threat model](THREAT-MODEL.md).
+RPI and package downloads use unencrypted HTTP. IP checks cannot authenticate a console cryptographically. Use a trusted LAN, never forward ports and avoid untrusted shares. The app has no telemetry or online artwork service. Settings include private paths and addresses. Review screenshots, clipboard history and log excerpts before sharing. Read [Security](SECURITY.md) and the [threat model](docs/security/THREAT-MODEL.md).
 
 One console and one active transfer. Private IPv4 only. Up to 2,048 queued packages. One scan can check 100,000 entries and 4,096 directories for 2,048 candidates. Use smaller folders if the limit is reached. Network shares use the current account. Slow storage can delay cancellation until the current OS operation returns. No library, persistent resume, split packages, discovery, public URLs, payloads, installers for the receiver, or background service. Basic header checks cannot establish authenticity, ownership or installability.
 
@@ -101,7 +103,7 @@ cargo build --locked --workspace
 
 Use `npm.cmd run desktop` to rebuild the frontend and run from source. To package the tested GNU target run `.\scripts\portable.ps1`. Include the Rust standard-library copyright notice in the toolchain and review the bundled MinGW notices if changing toolchains. It builds the frontend and release executable, collects notices and writes the ZIP, CycloneDX inventory and external checksum manifest in `artifacts`. Internet access is used for dependency acquisition and auditing during development. The application bundles its assets and has no hosted service.
 
-See [Architecture and compatibility](ARCHITECTURE.md), [Testing](TESTING.md), [Security](SECURITY.md), [Threat model](THREAT-MODEL.md), [Notices](THIRD-PARTY-NOTICES.md), [Roadmap](ROADMAP.md) and [Changelog](CHANGELOG.md).
+See [Architecture and compatibility](docs/architecture/ARCHITECTURE.md), [Testing](docs/development/TESTING.md), [Security](SECURITY.md), [Threat model](docs/security/THREAT-MODEL.md), [Notices](THIRD-PARTY-NOTICES.md), [Roadmap](docs/development/ROADMAP.md) and [Changelog](CHANGELOG.md).
 
 For release builds, use a clean shell without custom Rust flags. The packaging script remaps local source prefixes and checks the executable for private paths. Development executables can retain these paths. Build times and embedded metadata may vary between toolchains. Verify the published file with its own checksum.
 

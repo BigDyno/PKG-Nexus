@@ -17,7 +17,7 @@ cargo build --workspace --release --locked
 
 ## Stable release validation
 
-[TEST-RESULTS.txt](TEST-RESULTS.txt) contains the local v1.0.0 command output. See [physical evidence](PHYSICAL-VALIDATION.md) and [release readiness](RELEASE-READINESS.md). Earlier sections below are historical records. The release toolchain is GNU x64. The GitHub workflow targets a hosted Windows runner using default stable Rust and is unexecuted on GitHub. It excludes the interactive taskbar smoke test and never publishes artifacts.
+[TEST-RESULTS.txt](../release/TEST-RESULTS.txt) contains the local v1.0.0 command output. See [physical evidence](../release/PHYSICAL-VALIDATION.md) and [release readiness](../release/RELEASE-READINESS.md). Earlier sections below are historical records. The release toolchain is GNU x64. The GitHub workflow targets a hosted Windows runner using default stable Rust and is unexecuted on GitHub. It excludes the interactive taskbar smoke test and never publishes artifacts.
 
 ## Automated coverage
 
@@ -33,17 +33,17 @@ cargo build --workspace --release --locked
 
 ## v1.0.0-rc.2 validation on 2026-12-12
 
-The [transcript](TEST-RESULTS.txt) covers 87 distinct passes. The seven new Rust loopback cases and two new Activity tests are described in [Release readiness](RELEASE-READINESS.md). The Classic receiver hardware evidence belongs to rc.1. No physical rc.2 installation was attempted. See [pending physical checks](PHYSICAL-VALIDATION.md).
+The [transcript](../release/TEST-RESULTS.txt) covers 87 distinct passes. The seven new Rust loopback cases and two new Activity tests are described in [Release readiness](../release/RELEASE-READINESS.md). The Classic receiver hardware evidence belongs to rc.1. No physical rc.2 installation was attempted. See [pending physical checks](../release/PHYSICAL-VALIDATION.md).
 
 ## v1.0.0-rc.1 validation on 2026-12-12
 
-See [Release readiness](RELEASE-READINESS.md) and [actual results](TEST-RESULTS.txt). The new frozen settings sample protects v0.4.1 compatibility independently of the current serializer. The 56 engine and seven desktop tests passed in each profile. Run the graphical test separately with `cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture`. Together with 14 Node tests and the native smoke test this gives 78 distinct passes. Windows junction checks ran. Creating a file symlink was unavailable.
+See [Release readiness](../release/RELEASE-READINESS.md) and [actual results](../release/TEST-RESULTS.txt). The new frozen settings sample protects v0.4.1 compatibility independently of the current serializer. The 56 engine and seven desktop tests passed in each profile. Run the graphical test separately with `cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture`. Together with 14 Node tests and the native smoke test this gives 78 distinct passes. Windows junction checks ran. Creating a file symlink was unavailable.
 
-The packaged RC ran with a fresh WebView2 profile and only its two runtime files in an external temporary directory, under a non-elevated token and system-only PATH. The existing local settings profile was retained. See the [physical checklist](PHYSICAL-VALIDATION.md) for untested conditions.
+The packaged RC ran with a fresh WebView2 profile and only its two runtime files in an external temporary directory, under a non-elevated token and system-only PATH. The existing local settings profile was retained. See the [physical checklist](../release/PHYSICAL-VALIDATION.md) for untested conditions.
 
 ## v0.4.1 validation on 2026-12-12
 
-14 Node tests, 56 engine tests and 6 regular desktop tests passed. Both Rust profiles passed. The separate Windows taskbar smoke test accepted 10%, 50%, 100% and clear. Total 77 distinct tests. Windows did not grant file symlink privilege. Junction checks ran. TypeScript, Prettier, Vite, rustfmt, strict Clippy, debug and release builds, npm audit and Windows GNU cargo-deny advisories passed. See TEST-RESULTS.txt.
+14 Node tests, 56 engine tests and 6 regular desktop tests passed. Both Rust profiles passed. The separate Windows taskbar smoke test accepted 10%, 50%, 100% and clear. Total 77 distinct tests. Windows did not grant file symlink privilege. Junction checks ran. TypeScript, Prettier, Vite, rustfmt, strict Clippy, debug and release builds, npm audit and Windows GNU cargo-deny advisories passed. See ../release/TEST-RESULTS.txt.
 
 New checks cover independent artwork slots, exact and ambiguous matches, session retention and eviction, labels and defaults, copy success and denial, removal policy, stepped scale, average availability, invalid IDs and paths, old settings, invalid bounds and changes in scale.
 
@@ -85,7 +85,7 @@ New cases exercise two sequential automatic submissions with fresh URLs on the s
 
 ## v0.2.0 results on 2026-12-12
 
-All 45 engine and two desktop tests passed in both debug and release. All three Node tests passed. Strict Clippy, Rust formatting, TypeScript, Prettier, Vite and both workspace builds succeeded. See TEST-RESULTS.txt for actual command output. These are 50 distinct tests. Repeating the Rust tests in release verifies the optimized code.
+All 45 engine and two desktop tests passed in both debug and release. All three Node tests passed. Strict Clippy, Rust formatting, TypeScript, Prettier, Vite and both workspace builds succeeded. See ../release/TEST-RESULTS.txt for actual command output. These are 50 distinct tests. Repeating the Rust tests in release verifies the optimized code.
 
 The queue regressions in `engine/src/tests/queue.rs` cover multi-file insertion and duplicates, reordering and removal, active protection, clearing completed rows, explicit confirmation and stop after current. Loopback tests cover one submission per package, cancellation, registration refusal, ambiguous replies, late query requests and a stalled drain. Other cases cover recursion, a Windows directory held exclusively, malformed files, 303 entries, a 5 GiB sparse file, replacement, deletion, case folding, a real junction loop, scan cancellation and input bounds. The additional Windows file symlink fixture needs symlink privileges, which were unavailable. The junction and file symlink use the same reparse rejection condition. Desktop tests cover settings round trips, missing folders, unsupported versions, invalid data and bounded logging.
 

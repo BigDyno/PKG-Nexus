@@ -2,7 +2,7 @@
 
 ## Format evidence
 
-The [LibOrbisPkg entry table](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/PKG/Entry.cs), [entry IDs](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/PKG/Enums.cs) and [SFO definitions](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/SFO/ParamSfo.cs) informed an independent reader. See [Third-party notices](THIRD-PARTY-NOTICES.md) for the other reference projects. No decryption or general extraction code is included.
+The [LibOrbisPkg entry table](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/PKG/Entry.cs), [entry IDs](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/PKG/Enums.cs) and [SFO definitions](https://github.com/maxton/LibOrbisPkg/blob/master/LibOrbisPkg/SFO/ParamSfo.cs) informed an independent reader. See [Third-party notices](../../THIRD-PARTY-NOTICES.md) for the other reference projects. No decryption or general extraction code is included.
 
 ## Read contract
 

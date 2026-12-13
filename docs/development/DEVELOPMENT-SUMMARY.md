@@ -4,7 +4,7 @@ The stable build keeps the accepted rc.2 transfer implementation. Rust owns file
 
 The release changes version metadata and the displayed version. Packaging now remaps private build paths, checks Windows resources and the loader digest, collects licensing material and generates separate internal and download checksums. No dependency or settings format changes.
 
-- [Architecture](ARCHITECTURE.md) and [security boundaries](THREAT-MODEL.md)
-- [Automated results](TEST-RESULTS.txt) and [operator acceptance](PHYSICAL-VALIDATION.md)
-- [Release decision and artifacts](RELEASE-READINESS.md)
-- [Publication procedure](PUBLICATION.md) and [website handoff](WEBSITE-RELEASE-INFO.md)
+- [Architecture](../architecture/ARCHITECTURE.md) and [security boundaries](../security/THREAT-MODEL.md)
+- [Automated results](../release/TEST-RESULTS.txt) and [operator acceptance](../release/PHYSICAL-VALIDATION.md)
+- [Release decision and artifacts](../release/RELEASE-READINESS.md)
+- [Publication procedure](../release/PUBLICATION.md) and [website handoff](../release/WEBSITE-RELEASE-INFO.md)

@@ -74,7 +74,7 @@ The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/m
 
 [rawblue33 releases](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases) lists V3.58 under the V3.53 project name. [flatz source](https://github.com/flatz/ps4_remote_pkg_installer) is the developer repository. [PKG-Zone](https://pkg-zone.com/details/FLTZ00003) is a third-party listing for Remote PKG Installer v1.02 (FLTZ00003). Obtain the receiver separately. Neither receiver is bundled.
 
-Profile labels and editable defaults come from ui/main.tsx. Only rawblue33 attempts the optional status GET. Classic uses the POST family and accepts string booleans and legacy bare hexadecimal numbers. The startup exception is limited to the first Classic poll. See [physical evidence](PHYSICAL-VALIDATION.md).
+Profile labels and editable defaults come from ui/main.tsx. Only rawblue33 attempts the optional status GET. Classic uses the POST family and accepts string booleans and legacy bare hexadecimal numbers. The startup exception is limited to the first Classic poll. See [physical evidence](../release/PHYSICAL-VALIDATION.md).
 
 `Profile` controls optional probing, with defaults editable in the UI. Every request uses a numeric address. UI strings come from the application. Only validated numeric version, task and progress fields and error codes cross from RPI. The following operations are sequential.
 
@@ -93,7 +93,7 @@ Starting with v0.1.2 the lookup compares the raw origin-form path with the sessi
 
 ## Transfer diagnostics
 
-The RPI layer separates transport, HTTP, API rejection and task status. A successful progress envelope can still report a terminal task error. The engine normalizes signed and unsigned 32-bit decimal codes, hexadecimal values, numeric strings and explicit BGFT tokens to unsigned bits. Error codes reach IPC as exact numbers. Logs and the interface format the same bits in hexadecimal and decimal. Malformed progress is retried with the existing backoff. Failed control calls retain their own error codes. See [Diagnostics](DIAGNOSTICS.md) for the evidence and limits.
+The RPI layer separates transport, HTTP, API rejection and task status. A successful progress envelope can still report a terminal task error. The engine normalizes signed and unsigned 32-bit decimal codes, hexadecimal values, numeric strings and explicit BGFT tokens to unsigned bits. Error codes reach IPC as exact numbers. Logs and the interface format the same bits in hexadecimal and decimal. Malformed progress is retried with the existing backoff. Failed control calls retain their own error codes. See [Diagnostics](../guides/DIAGNOSTICS.md) for the evidence and limits.
 
 Only the configured peer contributes to connection and parsed-request counters. A trace sink is installed per operation when enabled. It receives allowlisted summaries, never raw HTTP or JSON. Each accepted connection handles one request, so its local connection number correlates headers and final body counts. The desktop sends protocol lines to a bounded writer queue outside the transfer workers.
 

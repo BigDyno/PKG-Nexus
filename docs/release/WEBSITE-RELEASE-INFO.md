@@ -32,7 +32,7 @@ Precision Dark puts file and folder selection, queue order, embedded and inherit
 
 The operator reported successful local and SMB transfers. Storage latency, network conditions and the receiver can limit throughput. No guaranteed speed or receiver ranking. Remote reads can stall.
 
-No account, telemetry or online artwork service. Temporary read-only access is limited to authorized files and a selected console IP. HTTP is unencrypted and IP checks cannot authenticate a device cryptographically. Use only a trusted private network. See [security](SECURITY.md) and [physical evidence](PHYSICAL-VALIDATION.md).
+No account, telemetry or online artwork service. Temporary read-only access is limited to authorized files and a selected console IP. HTTP is unencrypted and IP checks cannot authenticate a device cryptographically. Use only a trusted private network. See [security](../../SECURITY.md) and [physical evidence](PHYSICAL-VALIDATION.md).
 
 ## Verified public links
 

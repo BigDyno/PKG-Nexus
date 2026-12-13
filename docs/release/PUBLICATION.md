@@ -51,7 +51,7 @@ git push --set-upstream origin main
 gh run list --repo $repo --branch main
 git push origin refs/tags/v1.0.0:refs/tags/v1.0.0
 git ls-remote origin refs/heads/main refs/tags/v1.0.0
-gh release create $tag "artifacts/$zip" artifacts/SHA256SUMS.txt artifacts/SBOM.cdx.json --repo $repo --verify-tag --draft --title $title --notes-file RELEASE-NOTES.md
+gh release create $tag "artifacts/$zip" artifacts/SHA256SUMS.txt artifacts/SBOM.cdx.json --repo $repo --verify-tag --draft --title $title --notes-file docs/release/RELEASE-NOTES.md
 gh release view $tag --repo $repo --json isDraft,tagName,assets
 ```
 
