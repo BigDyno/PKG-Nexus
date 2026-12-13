@@ -15,7 +15,37 @@ cargo build --workspace --locked
 cargo build --workspace --release --locked
 ```
 
-## Stable release validation
+## 1.1.0 stable
+
+Run the sequence above, the separate Windows taskbar smoke test and the three advisory checks below. The [stable results](../release/v1.1.0/TEST-RESULTS.txt) separate repeated release-profile cases from distinct passes. The portable script writes to `artifacts/v1.1.0/`. Verify the external manifest and extract the ZIP to verify its internal manifest. The source archive has its own checksum. See [physical evidence](../release/PHYSICAL-VALIDATION.md).
+
+## 1.1.0-beta.3 · local checks
+
+Run the full sequence above, the interactive taskbar test and the three advisory commands below. Run `cargo test --locked -p nexus-engine discovery::` for the synthetic DDP and HTTP cases. The tests inject loopback destinations, use synthetic metadata and evaluate subnet plans without broadcasting. Build with `./scripts/portable.ps1` and verify both manifests under `artifacts/v1.1.0-beta.3/`. See [results](BETA3-TEST-RESULTS.txt), [protocol](NATIVE-DISCOVERY.md) and [pending physical validation](BETA-VALIDATION.md).
+
+## 1.1.0-beta.2 · local checks
+
+Follow the commands above with the separate taskbar and advisory checks below. For the isolated discovery cases run `cargo test --locked -p nexus-engine discovery:: -- --nocapture`. The tests bind only loopback listeners on ephemeral ports and inject the discovery policy. They exercise silent and late status responses, early socket close, legacy hexadecimal replies, unrelated services, identity conflicts, concurrency, target counts and cancellation. See the [analysis](CLASSIC-DISCOVERY.md), [transcript](BETA2-TEST-RESULTS.txt) and [physical checklist](BETA-VALIDATION.md). The portable output is under `artifacts/v1.1.0-beta.2/`.
+
+## 1.1.0-beta.1 · local checks
+
+See the [automated transcript](BETA1-TEST-RESULTS.txt) and [physical checklist](BETA-VALIDATION.md). Run the commands above and the separate Windows taskbar test below. Use `npm.cmd audit`, `cargo deny --locked --target x86_64-pc-windows-gnu check advisories` and `cargo deny --locked check advisories`. The beta.1 portable script wrote to `artifacts/v1.1.0-beta.1/`.
+
+Desktop tests use synthetic queue files, injected lookup outcomes and explicit state transitions. Engine HTTP tests use loopback. Node tests exercise visible selection, dependency classification and title summaries. The synthetic intake test reports local timings without a timing assertion. A simulated webview is separate from a portable smoke test or physical validation.
+
+## 1.1.0-alpha.2 · local checks
+
+See the [alpha.2 transcript](ALPHA2-TEST-RESULTS.txt) and [physical checklist](ALPHA-VALIDATION.md). The workspace suite includes synthetic metadata, loopback lookup and discovery, worker admission, queue edits, generation invalidation, cancellation and partial failure tests. Node tests exercise presentation independently of the network. The separate interactive taskbar test uses `cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture`.
+
+The alpha.2 portable script wrote to `artifacts/v1.1.0-alpha.2/`. Do not use a real receiver for automated tests.
+
+## 1.1.0-alpha.1 · local checks
+
+See [test results](ALPHA-TEST-RESULTS.txt) and the [physical checklist](ALPHA-VALIDATION.md). The engine tests in `discovery/tests.rs` inject only loopback endpoints into a private helper. Subnet fixtures are evaluated without sending traffic. The tests in `tests/read_only.rs` cover title and log requests. The desktop tests exercise the operation lock. Run the ignored `windows_taskbar_smoke` separately with an interactive Windows session.
+
+Run `./scripts/portable.ps1` in a clean Windows GNU Rust environment for the prerelease package. The ZIP, SBOM and manifest go under `artifacts/v1.1.0-alpha.1/`. The script builds the embedded frontend before compiling the application.
+
+## 1.0.0 stable release validation
 
 [TEST-RESULTS.txt](../release/TEST-RESULTS.txt) contains the local v1.0.0 command output. See [physical evidence](../release/PHYSICAL-VALIDATION.md) and [release readiness](../release/RELEASE-READINESS.md). Earlier sections below are historical records. The release toolchain is GNU x64. The GitHub workflow targets a hosted Windows runner using default stable Rust and is unexecuted on GitHub. It excludes the interactive taskbar smoke test and never publishes artifacts.
 

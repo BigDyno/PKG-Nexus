@@ -1,4 +1,6 @@
 use crate::{Fault, Result, diagnostics::Trace, interfaces};
+mod read_only;
+pub use read_only::{Capabilities, Lookup, ReceiverLog, Support};
 use reqwest::{Client, RequestBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -17,6 +19,7 @@ pub enum Profile {
 pub struct Detection {
     pub profile: Profile,
     pub version: Option<String>,
+    pub capabilities: Capabilities,
 }
 
 pub struct Receiver {
@@ -188,19 +191,22 @@ fn response_fields(v: &Value) -> String {
 }
 
 async fn response(req: RequestBuilder, op: &'static str, trace: &Trace) -> Result<Value> {
+    read_response(req.send().await, op, trace).await
+}
+
+// Discovery observes the connection outcome before using the same envelope checks.
+async fn read_response(
+    reply: reqwest::Result<reqwest::Response>,
+    op: &'static str,
+    trace: &Trace,
+) -> Result<Value> {
     let mut http = None;
     let mut fields = String::new();
     let result = async {
-        let mut res = req.send().await.map_err(network)?;
+        let res = reply.map_err(network)?;
         let status = res.status();
         http = Some(status.as_u16());
-        let mut data = Vec::new();
-        while let Some(chunk) = res.chunk().await.map_err(network)? {
-            if data.len() + chunk.len() > 32768 {
-                return Err(Fault::Protocol);
-            }
-            data.extend_from_slice(&chunk);
-        }
+        let data = read_only::bounded(res, 32768).await?;
         let v = decode(&data)?;
         if !v.is_object() {
             return Err(Fault::Protocol);
@@ -379,13 +385,29 @@ impl Receiver {
         profile: Profile,
         timeout: Duration,
     ) -> Result<Self> {
+        Self::with_timeouts(
+            local,
+            remote,
+            profile,
+            timeout.min(Duration::from_secs(3)),
+            timeout,
+        )
+    }
+
+    pub(crate) fn with_timeouts(
+        local: Ipv4Addr,
+        remote: SocketAddrV4,
+        profile: Profile,
+        connect: Duration,
+        timeout: Duration,
+    ) -> Result<Self> {
         let http = Client::builder()
             .no_proxy()
             .local_address(std::net::IpAddr::V4(local))
             .http1_only()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
-            .connect_timeout(Duration::from_secs(3))
+            .connect_timeout(connect)
             .timeout(timeout)
             .pool_max_idle_per_host(0)
             .build()
@@ -415,39 +437,6 @@ impl Receiver {
             req = req.timeout(Duration::from_secs(45))
         }
         response(req, op, &self.trace).await
-    }
-
-    pub async fn probe(&self) -> Result<Detection> {
-        // A harmless lookup works even on builds without a status endpoint.
-        let v = self
-            .post("is_exists", json!({"title_id":"CUSA00001"}))
-            .await?;
-        if !v["exists"].is_boolean() && !matches!(v["exists"].as_str(), Some("true" | "false")) {
-            return Err(Fault::Protocol);
-        }
-        let mut version = None;
-        if self.profile == Profile::Rawblue
-            && let Ok(info) =
-                response(self.http.get(self.url("status")), "status", &self.trace).await
-        {
-            version = ["version", "rpi_version"].iter().find_map(|k| {
-                let x = &info[*k];
-                let s = if x.is_number() {
-                    x.to_string()
-                } else {
-                    x.as_str()?.trim_start_matches(['v', 'V']).to_owned()
-                };
-                (s.len() <= 16
-                    && s.contains('.')
-                    && s.split('.')
-                        .all(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())))
-                .then_some(s)
-            });
-        }
-        Ok(Detection {
-            profile: self.profile,
-            version,
-        })
     }
 
     pub(crate) async fn submit(&self, url: &str) -> Result<u64> {

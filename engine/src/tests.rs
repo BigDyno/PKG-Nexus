@@ -1,6 +1,7 @@
 use super::*;
 mod diagnostics;
 mod queue;
+mod read_only;
 use crate::server::Server;
 use axum::{
     Json, Router,
@@ -92,6 +93,21 @@ fn reject_special_windows_paths_before_opening() {
             Err(Fault::FileType)
         ));
     }
+}
+
+#[test]
+fn remembered_target_is_rechecked_against_changed_subnet() {
+    let mut nic = Adapter {
+        name: String::new(),
+        ip: "192.168.2.4".parse().unwrap(),
+        mask: "255.255.255.0".parse().unwrap(),
+    };
+    let target = "192.168.2.132".parse().unwrap();
+    assert!(nic.allows(target));
+    nic.mask = "255.255.255.128".parse().unwrap();
+    assert!(!nic.allows(target));
+    nic.ip = "192.168.3.4".parse().unwrap();
+    assert!(!nic.allows(target));
 }
 
 #[test]

@@ -1,4 +1,31 @@
-# Diagnosing a transfer in v1.0.0
+# Diagnosing a transfer
+
+## Discovery
+
+Enable **Settings → Diagnostics → Protocol log** before choosing **Discover Console**. Use **Open log folder** to inspect the latest `discovery` line in `protocol.log`. Logging resets on launch. Only the summary is needed for review. Omit addresses, file names and surrounding log content.
+
+| Field | Interpretation |
+| --- | --- |
+| ddp_sent, received, valid, invalid | Successful sends, packets received, valid PS4 replies including repeats and rejected packets including ineligible sources. Silence leaves availability unknown. |
+| disputed, consoles | Addresses suppressed due to inconsistent replies and remaining unique native candidates. |
+| target_failed, fallback | Rejected targeted endpoints and whether the TCP sweep ran, including explicit Search Network. |
+| ddp_ms, verify_ms, tcp_ms | Elapsed milliseconds in native search, targeted verification and TCP sweep. Zero includes skipped or sub-millisecond stages. |
+| result, excluded_addresses, endpoints | Completion, cancellation, interface or subnet exclusion. The exclusion count includes network, broadcast and local addresses. Endpoints count scheduled sweep pairs or attempts in completed targeted console checks. |
+| tcp_failed, tcp_ok | Connection failures versus replies or failures after the connection stage of the required lookup. These are HTTP client classifications, not a packet trace. |
+| lookup_failed, lookup_ok | A connection without valid protocol evidence versus a validated application lookup. A negative existence result still validates the receiver. |
+| status_skipped, status_unavailable, status_conflict | Optional GET skipped on 12800 unless a native rawblue33 hint triggers it, unavailable on a queried port, or rejected identity or response bound. Unavailable identification alone does not discard a valid lookup. |
+| connect_timeout, lookup_timeout, status_timeout | Timeout subsets of the corresponding stage totals. The optional timeout is included in status_unavailable. |
+| accepted, rawblue, classic_compatible | Accepted candidates split by confirmed identity and lookup-only compatibility. Selection still requires a connection test. |
+
+Only completed endpoint outcomes contribute to counters. Cancel discards the result list even if some endpoints had succeeded. Connection failures are common on unoccupied hosts. Compare the aggregate with the targeted manual test. If manual Classic succeeds but discovery still misses it, check the same PC interface, port, subnet and timing. Do not disable the firewall.
+
+## Receiver history
+
+Activity shows PC events. **Receiver logs** becomes available after a targeted connection test confirms compatible rawblue33 V3.58 status. Choose **Refresh Receiver Logs** to fetch the receiver's historical output. Check the retrieval time and compare timestamps carefully. Earlier entries may concern another session. Missing capability on Classic is expected.
+
+If retrieval fails, check the receiver and connection. Replies above 64 KiB, invalid text or an incompatible content type are rejected. The viewer never follows links. Close it to discard the view. Avoid screenshots of private information. **Copy sanitized summary** shares only line counts for a fixed vocabulary. Labels may overlap on a single line. They do not independently verify transfer outcomes.
+
+## Transfer diagnostics
 
 For receiver profiles, sources and network checks see [Troubleshooting](TROUBLESHOOTING.md).
 

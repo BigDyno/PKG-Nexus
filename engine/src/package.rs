@@ -12,6 +12,7 @@ pub struct Metadata {
     pub name: String,
     pub size: u64,
     pub content_id: String,
+    pub category: Option<String>,
 }
 
 #[derive(Clone)]
@@ -24,6 +25,10 @@ pub struct Package {
 impl Package {
     pub fn metadata(&self) -> &Metadata {
         &self.meta
+    }
+
+    pub(crate) fn header(&self) -> &[u8] {
+        &self.fingerprint.header
     }
 
     /// Keep the validated handle for the entire transfer. No request ever reopens a path.
@@ -102,6 +107,7 @@ impl Package {
                 name,
                 size,
                 content_id: String::from_utf8_lossy(id).into_owned(),
+                category: None,
             },
         })
     }
@@ -273,7 +279,9 @@ pub struct PackageRef {
 }
 impl PackageRef {
     pub fn inspect(path: &Path) -> Result<Self> {
-        let p = Package::open(path)?;
+        let mut p = Package::open(path)?;
+        // Keep classification independent of visible artwork and thumbnail eviction.
+        p.meta.category = crate::preview::category(&p);
         Ok(Self {
             path: path.to_owned(),
             fingerprint: p.fingerprint,

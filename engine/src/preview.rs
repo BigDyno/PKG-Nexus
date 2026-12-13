@@ -24,12 +24,12 @@ fn big(b: &[u8], pos: usize) -> Option<usize> {
 }
 
 fn table(file: &Package) -> Option<Vec<u8>> {
-    let h = file.read(0, 32).ok()?;
-    let n = big(&h, 16)?;
+    let h = file.header();
+    let n = big(h, 16)?;
     if !(1..=4096).contains(&n) {
         return None;
     }
-    let offset = big(&h, 24)?;
+    let offset = big(h, 24)?;
     let length = n.checked_mul(32)?;
     if offset < 0x438 || offset.checked_add(length)? as u64 > file.metadata().size {
         return None;
@@ -111,6 +111,9 @@ fn sfo(buf: &[u8], cid: &str) -> Option<Preview> {
                 out.version = Some(text.into())
             }
             b"CATEGORY\0" if text.len() <= 8 && text.bytes().all(|x| x.is_ascii_alphanumeric()) => {
+                if out.category.is_some() {
+                    return None;
+                }
                 out.category = Some(text.into())
             }
             _ => {}
@@ -197,6 +200,13 @@ fn image(data: &[u8], edge: usize) -> Option<String> {
         "data:image/png;base64,{}",
         BASE64_STANDARD.encode(encoded)
     ))
+}
+
+/// Optional bounded SFO-only read on the intake worker. No image decoding.
+pub(crate) fn category(file: &Package) -> Option<String> {
+    let rows = table(file)?;
+    let data = entry(file, &rows, SFO)?;
+    sfo(&data, &file.metadata().content_id)?.category
 }
 
 pub fn extract(source: &PackageRef, active: bool) -> Preview {
@@ -286,6 +296,79 @@ mod tests {
         fs::write(dir.path().join("test.pkg"), b"x").unwrap();
         assert!(extract(&file, true).icon.is_none());
     }
+    #[test]
+    fn intake_retains_category_without_loading_artwork() {
+        for code in ["gd", "gp", "ac"] {
+            let mut b = vec![0; 36];
+            b[..4].copy_from_slice(b"\0PSF");
+            b[8] = 36;
+            b[12] = 45;
+            b[16] = 1;
+            b[22] = 4;
+            b[23] = 2;
+            b[24] = 3;
+            b[28] = 3;
+            b.extend_from_slice(b"CATEGORY\0");
+            b.extend_from_slice(code.as_bytes());
+            b.push(0);
+            let (_dir, file) = fixture(SFO, 2048, b.len() as u32, false, &b);
+            assert_eq!(file.metadata().category.as_deref(), Some(code));
+            let (_dir, encrypted) = fixture(SFO, 2048, b.len() as u32, true, &b);
+            assert!(encrypted.metadata().category.is_none());
+        }
+    }
+
+    #[test]
+    fn synthetic_intake_cost_sample() {
+        let mut data = vec![0; 36];
+        data[..4].copy_from_slice(b"\0PSF");
+        data[8] = 36;
+        data[12] = 45;
+        data[16] = 1;
+        data[22] = 4;
+        data[23] = 2;
+        data[24] = 3;
+        data[28] = 3;
+        data.extend_from_slice(b"CATEGORY\0gd\0");
+        let (dir, _) = fixture(SFO, 2048, data.len() as u32, false, &data);
+        let paths: Vec<_> = (1..256)
+            .map(|i| {
+                let path = dir.path().join(format!("{i}.pkg"));
+                fs::copy(dir.path().join("test.pkg"), &path).unwrap();
+                path
+            })
+            .chain(std::iter::once(dir.path().join("test.pkg")))
+            .collect();
+        // Warm both header and SFO reads before sampling. Timings are observations only.
+        for p in &paths {
+            PackageRef::inspect(p).unwrap();
+        }
+        let start = std::time::Instant::now();
+        for p in &paths {
+            Package::open(p).unwrap();
+        }
+        let header = start.elapsed();
+        let start = std::time::Instant::now();
+        for p in &paths {
+            assert_eq!(
+                PackageRef::inspect(p)
+                    .unwrap()
+                    .metadata()
+                    .category
+                    .as_deref(),
+                Some("gd")
+            );
+        }
+        let intake = start.elapsed();
+        let start = std::time::Instant::now();
+        let scan = crate::scan::discover(vec![dir.path().to_owned()], false, |_| false);
+        assert_eq!(scan.results.len(), 256);
+        println!(
+            "256 local synthetic packages (warm): open {header:?}, inspect {intake:?}, full scan {:?}",
+            start.elapsed()
+        );
+    }
+
     #[test]
     fn sfo_reads_bounded_utf8_and_rejects_malformed_offsets() {
         let mut b = vec![0; 36];

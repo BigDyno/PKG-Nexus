@@ -1,7 +1,18 @@
 import {
+  discoveryStatus,
   average,
   artSource,
   canRemove,
+  consoleRows,
+  filters,
+  visibleRows,
+  visibleSelection,
+  selectVisible,
+  type Filter,
+  consoleSummary,
+  type Inventory,
+  type Indicator,
+  type Presence,
   copyField,
   titleId,
   titleOf,
@@ -20,6 +31,7 @@ import {
 import { Parcel, Trace } from "./visuals";
 import mark from "../branding/nexus.svg";
 import {
+  useMemo,
   useState,
   useEffect,
   useRef,
@@ -57,9 +69,25 @@ type Settings = {
   diagnostics: boolean;
   recursive: boolean;
   automatic: boolean;
+  auto_check: boolean;
   notify: boolean;
 };
-type Detection = { profile: Settings["profile"]; version: string | null };
+type Detection = {
+  profile: Settings["profile"];
+  version: string | null;
+  capabilities?: { receiver_log: string };
+};
+type FoundReceiver = { ip: string; port: number; detection: Detection };
+type DiscoveryHit = {
+  ip: string;
+  console: {
+    hostname: string | null;
+    availability: string;
+    app: string | null;
+    title: string | null;
+  } | null;
+  receivers: FoundReceiver[];
+};
 type Progress = {
   percent: number;
   eta: number | null;
@@ -76,7 +104,12 @@ type Report = {
   rate: number;
   progress: Progress | null;
 };
-type Meta = { name: string; size: number; content_id: string };
+type Meta = {
+  category?: string | null;
+  name: string;
+  size: number;
+  content_id: string;
+};
 type Row = {
   id: number;
   meta: Meta;
@@ -87,6 +120,10 @@ type Row = {
 };
 type Preview = [string, Fault | null, Meta | null];
 type View = {
+  inventory: Inventory;
+  remembered: boolean;
+  detection: Detection | null;
+  discovery_progress: ["Native" | "Verify" | "Network", number, number] | null;
   verified: [Settings, number] | null;
   summary: {
     total: number;
@@ -127,6 +164,10 @@ const faults: Record<string, string> = {
     "Select a private IPv4 interface. Refresh after changing networks.",
   Address:
     "Enter a different host on the selected private subnet and a port from 1 to 65535.",
+  Unverified: "Test the selected receiver before checking titles.",
+  NoTitles: "No eligible title IDs in this queue.",
+  SubnetTooLarge:
+    "This network exceeds 254 hosts. Enter the console IP and port manually.",
   FileType: "Select a regular .pkg file without links or special paths.",
   FileAccess: "Cannot read this package. Check access and the network share.",
   Limit: "Queue limit reached. Select fewer packages (2,048 maximum).",
@@ -335,6 +376,8 @@ function ActiveProgress({ name }: { name: string }) {
 }
 type Popup = { id: number; x: number; y: number; details: boolean };
 function PackagePopup({
+  indicator,
+  checked,
   row,
   active,
   popup,
@@ -344,6 +387,8 @@ function PackagePopup({
   remove,
 }: {
   row: Row;
+  indicator: Indicator;
+  checked: number | null;
   active: number | null;
   popup: Popup;
   close: () => void;
@@ -430,6 +475,23 @@ function PackagePopup({
               Size: bytes(meta.size),
               Validation: invalid ? "Recheck failed" : "Passed at intake",
               Transfer: status[state],
+              "Console check": indicator.label + " · " + indicator.hint,
+              ...(checked && indicator.label !== "Not checked"
+                ? {
+                    "Last queue check": new Date(
+                      checked * 1000,
+                    ).toLocaleString(),
+                  }
+                : {}),
+              ...(indicator.bytes != null
+                ? {
+                    "Reported application size":
+                      bytes(Number(indicator.bytes)) +
+                      " (" +
+                      BigInt(indicator.bytes).toLocaleString() +
+                      " bytes)",
+                  }
+                : {}),
               "Source folder": location,
               Thumbnail: artSource(own.icon, art?.icon),
               Background: artSource(own.backdrop, art?.backdrop),
@@ -470,6 +532,9 @@ function PackagePopup({
   );
 }
 const List = memo(function List({
+  filtered,
+  indicators,
+  checked,
   rows,
   active,
   selected,
@@ -477,6 +542,9 @@ const List = memo(function List({
   edit,
 }: {
   rows: Row[];
+  filtered: boolean;
+  indicators: Map<number, Indicator>;
+  checked: number | null;
   active: number | null;
   selected: Set<number>;
   setSelected: (s: Set<number>) => void;
@@ -493,7 +561,7 @@ const List = memo(function List({
   }, [notice]);
   const movable = rows.filter((x) => x.id !== active);
   const move = (id: number, target: number) => {
-    if (target && target !== id && target !== active)
+    if (!filtered && target && target !== id && target !== active)
       edit({ Move: { id, target } });
   };
   return (
@@ -507,6 +575,8 @@ const List = memo(function List({
         <PackagePopup
           key={String(popup.details)}
           popup={popup}
+          indicator={indicators.get(row.id)!}
+          checked={checked}
           row={row}
           active={active}
           details={() => pop({ ...popup, details: true })}
@@ -518,14 +588,12 @@ const List = memo(function List({
 
       <div className="columns head">
         <input
-          aria-label="Select all inactive packages"
+          aria-label="Select all visible inactive packages"
           type="checkbox"
           disabled={!movable.length}
           checked={!!movable.length && movable.every((x) => selected.has(x.id))}
           onChange={(e) =>
-            setSelected(
-              new Set(e.target.checked ? movable.map((x) => x.id) : []),
-            )
+            setSelected(selectVisible(movable, selected, e.target.checked))
           }
         />
         <span>Package</span>
@@ -535,6 +603,7 @@ const List = memo(function List({
       </div>
       {rows.map(({ id, meta, status: s, percent, fault, elapsed_ms }, i) => {
         const fixed = id === active;
+        const indication = indicators.get(id)!;
         const invalid =
           typeof fault === "string" &&
           ["Changed", "FileAccess", "Header", "FileType"].includes(fault);
@@ -614,12 +683,22 @@ const List = memo(function List({
               {!fixed && (
                 <progress aria-label={meta.name} value={percent} max="100" />
               )}
+              <small
+                className={
+                  "console-result" + (indication.warning ? " warning" : "")
+                }
+                title={indication.hint}
+              >
+                <span aria-hidden="true">{indication.warning ? "⚠" : "◉"}</span>{" "}
+                {indication.label}
+              </small>
             </div>
             <div className="order">
               <span
                 className="handle"
                 role="button"
-                tabIndex={fixed ? -1 : 0}
+                aria-disabled={fixed || filtered}
+                tabIndex={fixed || filtered ? -1 : 0}
                 aria-label={"Reorder " + meta.name + " with up and down arrows"}
                 onKeyDown={(e) => {
                   const target = rows[i + (e.key === "ArrowUp" ? -1 : 1)];
@@ -632,9 +711,14 @@ const List = memo(function List({
                     move(id, target.id);
                   }
                 }}
-                title="Drag or use arrow keys"
+                title={
+                  filtered
+                    ? "Choose All packages to reorder"
+                    : "Drag or use arrow keys"
+                }
                 onPointerDown={(e) => {
-                  if (!fixed) e.currentTarget.setPointerCapture(e.pointerId);
+                  if (!fixed && !filtered)
+                    e.currentTarget.setPointerCapture(e.pointerId);
                 }}
                 onPointerMove={(e) => {
                   if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
@@ -661,7 +745,12 @@ const List = memo(function List({
                 <button
                   key={d}
                   aria-label={"Move " + meta.name + (d < 0 ? " up" : " down")}
-                  disabled={fixed || !rows[i + d] || rows[i + d]?.id === active}
+                  disabled={
+                    filtered ||
+                    fixed ||
+                    !rows[i + d] ||
+                    rows[i + d]?.id === active
+                  }
                   onClick={() => move(id, rows[i + d].id)}
                 >
                   {d < 0 ? "↑" : "↓"}
@@ -684,6 +773,95 @@ const List = memo(function List({
     </div>
   );
 });
+type LogView = {
+  text: string;
+  summary: string;
+  retrieved: number;
+  version: string;
+};
+function ReceiverLogs({
+  version,
+  close,
+}: {
+  version: string | null;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [data, setData] = useState<LogView | null>(null);
+  const [status, setStatus] = useState(
+    "Historical receiver output may contain private details.",
+  );
+  const [loading, load] = useState(false);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  async function refreshLogs() {
+    load(true);
+    setData(null);
+    setStatus("Loading receiver logs…");
+    try {
+      const result = await invoke<LogView | null>("receiver_logs");
+      setData(result);
+      setStatus(
+        !result
+          ? "Receiver logs unavailable"
+          : result.text
+            ? "Untrusted text · Copy shares only line and event counts."
+            : "No entries",
+      );
+    } catch (e) {
+      setStatus("Could not load receiver logs · " + describeFault(e, faults));
+    } finally {
+      load(false);
+    }
+  }
+  return (
+    <dialog
+      className="receiver-logs"
+      aria-label="Receiver logs"
+      ref={ref}
+      onClose={close}
+    >
+      <div className="line">
+        <h2>Receiver logs · rawblue33 {data?.version ?? version}</h2>
+        <span className="spacer" />
+        <button
+          aria-label="Close receiver logs"
+          onClick={() => ref.current?.close()}
+        >
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="line">
+        <button disabled={loading} onClick={() => void refreshLogs()}>
+          Refresh Receiver Logs
+        </button>
+        <button
+          disabled={!data}
+          onClick={async () =>
+            setStatus(
+              await copyField(data?.summary, (t) =>
+                navigator.clipboard.writeText(t),
+              ),
+            )
+          }
+        >
+          Copy sanitized summary
+        </button>
+      </div>
+      {data && (
+        <small>
+          Retrieved {new Date(data.retrieved * 1000).toLocaleString()}
+        </small>
+      )}
+      <pre tabIndex={0} onCopy={(e) => e.preventDefault()}>
+        {data?.text}
+      </pre>
+      <small role="status">{status}</small>
+    </dialog>
+  );
+}
+
 function App() {
   const modal = useRef<HTMLDialogElement>(null);
   const [expanded, expand] = useState(false);
@@ -697,10 +875,22 @@ function App() {
     diagnostics: false,
     recursive: false,
     automatic: false,
+    auto_check: true,
     notify: false,
   });
   const [loaded, load] = useState(false);
-  const [detected, detect] = useState<Detection | null>(null);
+  const [disconnected, disconnect] = useState(false);
+  const [filter, setFilter] = useState<Filter>("All packages");
+  const [receiverOpen, openReceiver] = useState(false);
+  const finder = useRef<HTMLDialogElement>(null);
+  const [searching, search] = useState(false);
+  const [found, showFound] = useState<DiscoveryHit[]>([]);
+  const [discoveryMessage, message] = useState("");
+  const [checking, setChecking] = useState(false);
+  const inventoryRev = useRef<number | null>(null);
+  const [inventoryResults, setInventoryResults] = useState<
+    Record<string, Presence>
+  >({});
   const [testing, test] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, alert] = useState("");
@@ -724,21 +914,27 @@ function App() {
   );
   const focus = current ?? blocked ?? recent;
   const hero = useHero(active, focus?.id ?? null);
-  const locked = !loaded || !!active || !!view?.paused || testing || busy;
+  const checkingNow = checking || view?.inventory?.phase === "Checking";
+  const locked =
+    checking ||
+    (checkingNow && !view?.inventory?.automatic) ||
+    !loaded ||
+    !!active ||
+    !!view?.paused ||
+    testing ||
+    searching ||
+    busy;
   const ready =
     settings.ip &&
     interfaces.some((a) => a.ip === settings.local) &&
     Number.isInteger(settings.port) &&
     settings.port > 0 &&
     settings.port <= 65535;
-  const picks = rows
-    .filter((x) => selected.has(x.id) && x.id !== active)
-    .map((x) => x.id);
   function change(patch: Partial<Settings>) {
     const next = { ...settings, ...patch };
     set(next);
     alert("");
-    if (resetsCheck(patch)) detect(null);
+    if (resetsCheck(patch)) disconnect(false);
     if (!("diagnostics" in patch))
       void invoke("save_settings", {
         settings: {
@@ -757,8 +953,15 @@ function App() {
   }
   async function update() {
     const ticket = ++tick.current;
-    const next = await invoke<View>("snapshot", { revision: rev.current });
+    const next = await invoke<View>("snapshot", {
+      revision: rev.current,
+      inventoryRevision: inventoryRev.current,
+    });
     if (ticket !== tick.current) return;
+    if (next.inventory?.results) {
+      inventoryRev.current = next.inventory.revision;
+      setInventoryResults(next.inventory.results);
+    }
     if (next.rows) {
       const data = next.rows;
       rev.current = next.revision;
@@ -828,14 +1031,66 @@ function App() {
       setBusy(false);
     }
   }
-  async function check() {
-    test(true);
+  async function checkTitles() {
+    setChecking(true);
     alert("");
-    detect(null);
     try {
-      detect(await invoke<Detection>("test_connection", { settings }));
+      await invoke("check_console", { settings, revision: view?.revision });
+      await update();
     } catch (e) {
       alert(describeFault(e, faults));
+    } finally {
+      setChecking(false);
+    }
+  }
+  async function discover(networkOnly = false) {
+    if (locked) return;
+    showFound([]);
+    message("");
+    if (!finder.current?.open) finder.current?.showModal();
+    search(true);
+    try {
+      const results = await invoke<DiscoveryHit[]>("discover_consoles", {
+        networkOnly,
+        local: settings.local,
+        diagnostics: settings.diagnostics,
+      });
+      showFound(results);
+      message(discoveryStatus(results, networkOnly));
+    } catch (e) {
+      message(
+        e === "Cancelled" ? "Discovery cancelled." : describeFault(e, faults),
+      );
+    } finally {
+      search(false);
+    }
+  }
+  function chooseReceiver(hit: FoundReceiver) {
+    if (locked) return;
+    const patch = {
+      ip: hit.ip,
+      port: hit.port,
+      profile: hit.detection.profile,
+    };
+    finder.current?.close();
+    modal.current?.close();
+    change(patch);
+    void check({ ...settings, ...patch });
+  }
+  async function check(target: Settings = settings) {
+    test(true);
+    alert("");
+    disconnect(false);
+    try {
+      await invoke<Detection>("test_connection", { settings: target });
+      await update();
+    } catch (e) {
+      disconnect(true);
+      expand(true);
+      alert(
+        describeFault(e, faults) +
+          " Check the PC interface or use Discover Console.",
+      );
     } finally {
       test(false);
     }
@@ -851,18 +1106,51 @@ function App() {
     verified[0].local === settings.local &&
     verified[0].port === settings.port &&
     verified[0].profile === settings.profile;
+  const verifiedHere = !!(
+    ready &&
+    matches &&
+    !testing &&
+    !searching &&
+    !disconnected
+  );
+  const detected = verifiedHere ? view?.detection : null;
+  const unavailable =
+    disconnected ||
+    view?.inventory?.phase === "Unavailable" ||
+    (view?.remembered && loaded && !ready);
+  const currentCheck =
+    verifiedHere &&
+    !active &&
+    (view?.inventory?.phase === "Completed" || !!view?.inventory?.automatic);
+  const info = useMemo(
+    () => consoleRows(rows, currentCheck ? inventoryResults : {}),
+    [rows, currentCheck, inventoryResults],
+  );
+  const filtered = filter !== "All packages";
+  const visible = useMemo(
+    () => visibleRows(rows, info.indicators, filter),
+    [rows, info, filter],
+  );
+  const picks = visibleSelection(visible, selected, active);
+  useEffect(() => {
+    if (!rows.length) setFilter("All packages");
+    // A receiver reply can hide rows. Only the visible intersection is actionable.
+  }, [rows.length]);
+  const checkText = consoleSummary(info, view?.inventory, verifiedHere);
   const name = testing
     ? "Testing…"
-    : matches
-      ? "Verified " +
-        new Date(verified[1] * 1000).toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        })
-      : detected
-        ? "Verified"
-        : "Untested";
+    : unavailable
+      ? "Disconnected"
+      : matches && ready
+        ? "Verified " +
+          new Date(verified[1] * 1000).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          })
+        : view?.remembered
+          ? "Disconnected"
+          : "Untested";
   const stats = view?.summary;
   const complete =
     !!stats && stats.completed > 0 && stats.completed === stats.total;
@@ -886,76 +1174,89 @@ function App() {
     r?.stage,
     !!blocked,
   );
+  const adapter = interfaces.find((a) => a.ip === settings.local);
+  const [stage, done, total] = view?.discovery_progress ?? [null, 0, 0];
   const connectionFields = (
-    <div className="fields">
-      <label>
-        PS4 address
-        <input
-          value={settings.ip}
-          spellCheck={false}
-          maxLength={15}
-          placeholder="192.168.1.20"
+    <>
+      <div className="fields">
+        <label>
+          PS4 address
+          <input
+            value={settings.ip}
+            spellCheck={false}
+            maxLength={15}
+            placeholder="192.168.1.20"
+            disabled={locked}
+            onChange={(e) => change({ ip: e.target.value.trim() })}
+          />
+        </label>
+        <label>
+          Receiver
+          <select
+            disabled={locked}
+            value={settings.profile}
+            onChange={(e) =>
+              change({
+                profile: e.target.value as Settings["profile"],
+                port: e.target.value === "Classic" ? 12800 : 12801,
+              })
+            }
+          >
+            <option value="Rawblue">rawblue33</option>
+            <option value="Classic">Classic</option>
+          </select>
+        </label>
+        <label>
+          Port
+          <input
+            type="number"
+            min="1"
+            max="65535"
+            value={settings.port || ""}
+            disabled={locked}
+            onChange={(e) => change({ port: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          PC interface
+          <select
+            disabled={locked}
+            value={
+              interfaces.some((a) => a.ip === settings.local)
+                ? settings.local
+                : ""
+            }
+            onChange={(e) => change({ local: e.target.value })}
+          >
+            <option value="">Select adapter</option>
+            {interfaces.map((a, i) => (
+              <option key={i} value={a.ip}>
+                {a.ip} · {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
           disabled={locked}
-          onChange={(e) => change({ ip: e.target.value.trim() })}
-        />
-      </label>
-      <label>
-        Receiver
-        <select
-          disabled={locked}
-          value={settings.profile}
-          onChange={(e) =>
-            change({
-              profile: e.target.value as Settings["profile"],
-              port: e.target.value === "Classic" ? 12800 : 12801,
-            })
-          }
+          aria-label="Refresh adapters"
+          onClick={() => {
+            refresh();
+          }}
         >
-          <option value="Rawblue">rawblue33</option>
-          <option value="Classic">Classic</option>
-        </select>
-      </label>
-      <label>
-        Port
-        <input
-          type="number"
-          min="1"
-          max="65535"
-          value={settings.port || ""}
-          disabled={locked}
-          onChange={(e) => change({ port: Number(e.target.value) })}
-        />
-      </label>
-      <label>
-        PC interface
-        <select
-          disabled={locked}
-          value={
-            interfaces.some((a) => a.ip === settings.local)
-              ? settings.local
-              : ""
-          }
-          onChange={(e) => change({ local: e.target.value })}
-        >
-          <option value="">Select adapter</option>
-          {interfaces.map((a, i) => (
-            <option key={i} value={a.ip}>
-              {a.ip} · {a.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        disabled={locked}
-        aria-label="Refresh adapters"
-        onClick={() => {
-          detect(null);
-          refresh();
-        }}
-      >
-        <Icon name="refresh" />
-      </button>
-    </div>
+          <Icon name="refresh" />
+        </button>
+      </div>
+      <div className="line discover">
+        <button disabled={locked || !adapter} onClick={() => void discover()}>
+          Discover Console
+        </button>
+        <small>
+          {adapter
+            ? "Checks this private subnet on ports 12800 and 12801."
+            : "Select a PC interface to search."}
+        </small>
+      </div>
+    </>
   );
   const actions = (
     <div className="line actions">
@@ -992,7 +1293,7 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small className="version">v1.0.0</small>
+        <small className="version">v1.1.0</small>
         <span className="spacer" />
         <span className="lan">
           <Icon name="shield" />
@@ -1019,6 +1320,24 @@ function App() {
         </div>
         <h3>Console connection</h3>
         {connectionFields}
+        <h3>Console intelligence</h3>
+        <div className="options">
+          <label>
+            <input
+              type="checkbox"
+              disabled={!loaded}
+              checked={settings.auto_check}
+              onChange={(e) => change({ auto_check: e.target.checked })}
+            />
+            Automatic Console Check
+          </label>
+          <small>
+            After verification, queue additions and transfers, checks send
+            queued title IDs to the selected receiver over the local network. A
+            title match cannot confirm an exact version, update or DLC. Results
+            stay in memory.
+          </small>
+        </div>
         <h3>Queue</h3>
         <div className="options">
           <label title="Experimental. Checks transfer bytes twice but cannot confirm installation. Monitor the console.">
@@ -1060,7 +1379,7 @@ function App() {
         <div className="options">
           <label
             className="protocol"
-            title="Write sanitized RPI and package request details to %LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log"
+            title="Write sanitized discovery, RPI and package request details to %LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log"
           >
             <input
               type="checkbox"
@@ -1073,8 +1392,8 @@ function App() {
               : "Protocol log"}
           </label>
           <small>
-            Session only. Logs contain sanitized transfer events and request
-            counts.
+            Session only. Logs include aggregate discovery results, sanitized
+            transfer events and request counts.
           </small>
         </div>
         <div className="line bottom">
@@ -1086,6 +1405,136 @@ function App() {
           <button className="primary" onClick={() => modal.current?.close()}>
             Done
           </button>
+        </div>
+      </dialog>
+      <dialog
+        ref={finder}
+        className="finder"
+        aria-label="Discover Console"
+        onCancel={(e) => {
+          if (searching) {
+            e.preventDefault();
+            void invoke("cancel_discovery");
+          }
+        }}
+      >
+        <h2>
+          <Icon name="console" />
+          Discover Console
+        </h2>
+        <p>
+          {adapter?.name} · {settings.local}
+        </p>
+        <div role="status">
+          {searching
+            ? stage === "Network"
+              ? "Searching the local network · " + done + " / " + total
+              : stage === "Verify"
+                ? "Verifying detected receivers · " + done + " / " + total
+                : stage === "Native"
+                  ? "Searching for PlayStation consoles…"
+                  : "Preparing discovery…"
+            : discoveryMessage}
+        </div>
+        {searching && (
+          <progress max={total || 1} value={total ? done : undefined} />
+        )}
+        {found.length > 0 && (
+          <>
+            <p>
+              <small>
+                Receiver details are self-reported. Confirm the address on your
+                PS4.
+              </small>
+            </p>
+            <div className="results">
+              {found.map(({ ip, console: device, receivers }) => (
+                <section
+                  className="console-hit"
+                  key={ip + ":" + receivers[0]?.port}
+                >
+                  <strong>{ip}</strong>
+                  {device ? (
+                    <>
+                      <small>
+                        PS4 · Native DDP · {device.availability}
+                        {device.hostname && (
+                          <>
+                            {" "}
+                            · <bdi>{device.hostname}</bdi>
+                          </>
+                        )}
+                      </small>
+                      <span>
+                        {device.app || device.title ? (
+                          <>
+                            Running · <bdi>{device.app || device.title}</bdi>
+                          </>
+                        ) : (
+                          "No running application reported"
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    <small>
+                      TCP network search · Console details unavailable
+                    </small>
+                  )}
+                  {!receivers.length && (
+                    <span className="warn">
+                      Receiver unverified.{" "}
+                      {device?.availability === "Standby"
+                        ? "Check the console and search again."
+                        : "Launch Remote Package Installer and search again."}
+                    </span>
+                  )}
+                  {receivers.map((hit) => (
+                    <button
+                      key={hit.port}
+                      disabled={locked}
+                      onClick={() => chooseReceiver(hit)}
+                    >
+                      <strong>
+                        {hit.ip}:{hit.port}
+                      </strong>
+                      <span>
+                        {hit.detection.profile === "Rawblue"
+                          ? "rawblue33"
+                          : "Classic"}{" "}
+                        compatible ·{" "}
+                        {hit.detection.version
+                          ? "v" + hit.detection.version
+                          : "Version unknown"}
+                      </span>
+                      <span className="spacer" />
+                      <span className="ok">Select</span>
+                    </button>
+                  ))}
+                </section>
+              ))}
+            </div>
+          </>
+        )}
+        <div className="line bottom">
+          <span className="spacer" />
+          {searching ? (
+            <button onClick={() => void invoke("cancel_discovery")}>
+              Cancel discovery
+            </button>
+          ) : (
+            <>
+              {found.some((h) => h.console) && (
+                <button
+                  disabled={locked}
+                  title="Search TCP ports 12800 and 12801 and replace this list"
+                  onClick={() => void discover(true)}
+                >
+                  Search Network
+                </button>
+              )}
+              <button onClick={() => finder.current?.close()}>Close</button>
+            </>
+          )}
         </div>
       </dialog>
       <section className="connection">
@@ -1107,7 +1556,7 @@ function App() {
           </small>
           <span className="spacer" />
           <small
-            className={matches || detected ? "ok" : ""}
+            className={verifiedHere ? "ok" : ""}
             title={
               "Last receiver check only" +
               (detected?.version ? " · RPI " + detected.version : "")
@@ -1117,8 +1566,10 @@ function App() {
           </small>
           {ready ? (
             <>
-              <button disabled={locked || !ready} onClick={check}>
-                Test connection
+              <button disabled={locked || !ready} onClick={() => void check()}>
+                {view?.remembered && !verifiedHere
+                  ? "Reconnect"
+                  : "Test connection"}
               </button>
             </>
           ) : (
@@ -1142,12 +1593,29 @@ function App() {
             <Icon name="box" />
             Package queue
           </h2>
-          <span className="count">{rows.length}</span>
+          <span className="count" title="Visible / total packages">
+            {visible.length}/{rows.length}
+          </span>
           <small>{bytes(rows.reduce((sum, x) => sum + x.meta.size, 0))}</small>
           <span className="spacer" />
           <small className="mode">
             {settings.automatic ? "Auto · Experimental" : "Manual confirmation"}
           </small>
+          {(rows.length > 0 || checkingNow) &&
+            (checkingNow ? (
+              <button onClick={() => void invoke("cancel_console_check")}>
+                Cancel check
+              </button>
+            ) : (
+              <button
+                disabled={locked || !verifiedHere || !info.total}
+                title={checkText}
+                onClick={() => void checkTitles()}
+              >
+                <Icon name={currentCheck ? "refresh" : "console"} />
+                {currentCheck ? "Refresh check" : "Check Console"}
+              </button>
+            ))}
           {rows.length > 0 && actions}
         </div>
         {stats && rows.length > 0 && (
@@ -1209,7 +1677,10 @@ function App() {
         {rows.length ? (
           <LivePercent.Provider value={pct}>
             <List
-              rows={rows}
+              filtered={filtered}
+              rows={visible}
+              indicators={info.indicators}
+              checked={currentCheck ? view.inventory.checked : null}
               active={active}
               selected={selected}
               setSelected={select}
@@ -1226,26 +1697,49 @@ function App() {
         )}
         {rows.length > 0 && (
           <div className="line batch">
-            <small>
-              {rows.length
-                ? "Drop files or folders to add more"
-                : "Queue is empty"}
+            <select
+              className="filter"
+              aria-label="Filter queue"
+              value={filter}
+              title="Title filters apply to base games. Base present applies to updates and DLC."
+              onChange={(e) => {
+                setFilter(e.target.value as Filter);
+                select(new Set());
+              }}
+            >
+              {filters.map((option) => (
+                <option key={option}>{option}</option>
+              ))}
+            </select>
+            <small className="check-summary" title={checkText} role="status">
+              {filtered
+                ? (checkingNow || unavailable ? checkText + " · " : "") +
+                  visible.length +
+                  " of " +
+                  rows.length +
+                  " visible · Transfers use full queue"
+                : checkText}
             </small>
             <div className="spacer" />
             <button
+              title="Remove selected visible packages only"
               disabled={!picks.length}
               onClick={() => act({ Remove: picks })}
             >
               Remove {picks.length || "selected"}
             </button>
             <button
-              disabled={!rows.some((x) => x.status === "ReportedComplete")}
+              title="Clear completed packages from the full queue"
+              disabled={
+                filtered || !rows.some((x) => x.status === "ReportedComplete")
+              }
               onClick={() => act("ClearCompleted")}
             >
               Clear completed
             </button>
             <button
-              disabled={!!active || !rows.length}
+              title="Remove all packages from the queue"
+              disabled={filtered || !!active || !rows.length}
               onClick={() => act("Clear")}
             >
               Clear queue
@@ -1455,14 +1949,36 @@ function App() {
           </small>
           <small>
             {settings.diagnostics
-              ? "Protocol on"
+              ? "PC protocol on"
               : view?.logging
-                ? "Local log"
+                ? "PC log"
                 : "Session only"}
           </small>
         </div>
+        {receiverOpen && detected && (
+          <ReceiverLogs
+            version={detected.version}
+            close={() => openReceiver(false)}
+          />
+        )}
         {logs && (
           <>
+            <div className="line">
+              <small>PC activity</small>
+              <span className="spacer" />
+              {detected?.profile === "Rawblue" &&
+              detected.capabilities?.receiver_log === "Confirmed" ? (
+                <button disabled={locked} onClick={() => openReceiver(true)}>
+                  Receiver logs
+                </button>
+              ) : (
+                <small>
+                  {settings.profile === "Classic"
+                    ? "Receiver logs unavailable on Classic"
+                    : "Receiver logs require verified rawblue33 V3.58"}
+                </small>
+              )}
+            </div>
             <div className="entries">
               {view?.entries.map(({ event, time, fault }, i) => (
                 <div key={i}>

@@ -8,6 +8,44 @@
 - `ui` uses React and TypeScript embedded by Tauri 2. Pointer capture on the row grip keeps reordering separate from native file drops. Buttons offer keyboard reordering. The webview has no filesystem, HTTP, shell or opener plugin.
 - `engine/src/server.rs` uses Axum with a Hyper HTTP/1 accept loop so admission checks precede HTTP parsing. Each accepted connection has bounded headers, a watchdog and one response. Disk reads use explicit 64-bit offsets on the selected handle, one block at a time, under backpressure. The 12-slot read semaphore also covers reads still completing after cancellation. There is no rate limiter.
 
+## Console intelligence · 1.1.0
+
+Settings version 1 accepts an absent auto_check field as enabled. A separate last_verified endpoint records the private IPv4 pair, port and profile after successful validation. Form edits never promote a new endpoint. Startup restores the endpoint into the form only. Reconnect uses the existing targeted probe, including fresh interface and subnet validation. No startup network request, automatic discovery or transfer follows restoration.
+
+The desktop arms one 450 ms deadline on a successful verification, direct or confirmed folder addition, enabling the preference or a transfer reaching submission. The existing UI snapshot consumes a due event only when no scan or scan review, receiver work, transfer, confirmation or pause conflicts. No additional timer, background service or receiver polling is introduced. A delayed webview can delay dispatch. A sequence of transfers shares the pending refresh until idle. A preflight probe verifies reachability, but the log viewer requires a capability-bearing connection test.
+
+Manual and automatic checks share the receiver slot, sequential lookup and generation check. A foreground receiver action cancels automatic work and awaits worker exit outside the mutex. File intake defers automatic work. An explicit cancellation suppresses the affected IDs until manual refresh, invalidation or a fresh session. A transport failure in automatic mode ends the batch and clears verification. Unknown results stay cached until refreshed. The latest check time describes the last batch, which may reuse older results.
+
+The UI calculates indicators against the full queue before filtering. The filtered list controls visible selection and removal. Result updates cannot change selection. Switching filters explicitly clears selection. Reorder and whole-queue clears require All packages. Start and totals always use the complete queue.
+
+### Inventory and intake
+
+The single intake worker reads the bounded entry table and optional SFO category from the already open package handle. This adds metadata reads, especially relevant to SMB intake. There is no extra image decode or transfer read. Missing, mismatched, encrypted or ambiguous metadata can leave the category unavailable. Categories stay with queue metadata independently of thumbnail visibility and eviction.
+
+The desktop accepts settings and a queue revision for `check_console`. It requires a prior successful check of that local IPv4, remote IPv4, port and profile. It reconstructs the receiver through normal runtime interface and subnet validation. The backend extracts strict title IDs from current content IDs and deduplicates in queue order. The IPC caller cannot provide title IDs or request paths. Automatic jobs use only the verified settings in the model.
+
+One asynchronous worker shares admission with discovery and tests. An active or paused transfer blocks it. It holds the model mutex only for short state reads and updates. One POST at a time uses existing timeouts and the 32 KiB response cap. A 120-second overall budget bounds the run. Failed or unanswered lookups are Unknown. A queue edit refreshes the remaining membership check. Removed titles are skipped before their turn. New distinct IDs wait for the next batch.
+
+A generation identifies each in-memory result set for the verified destination. Cancellation drops the pending request and discards the batch. Revalidation, destination changes, transfer start and close invalidate the generation. Discovery defers automatic work without choosing a receiver. A late response cannot repopulate it. Snapshots include the result map only when its revision changes. A refresh replaces the batch and records its completion time. The map is bounded by the queue size and never serialized into preferences or diagnostics.
+
+The UI joins rows to results by title ID. It recomputes warnings from the first pending base in current order. Only gd is a base, gp is an update and ac is DLC. Unknown classifications make no dependency claim. Only a confirmed absence can trigger an order or missing-base warning. A queued base does not establish installation. The summary counts distinct titles and excludes installed sizes from transfer totals. Size crosses IPC as decimal text for exact 64-bit display. No check changes a row, transfer status or progression rule.
+
+## Receiver discovery and read-only operations · 1.1.0
+
+The connection panel sends the selected local IPv4 address, TCP-only flag and session diagnostics flag to `discover_consoles`. The desktop shares the connection-test lock with discovery and queue start. A paused queue also blocks discovery. Snapshots carry the stage and progress by console or TCP endpoint. Cancellation and window close signal a one-shot channel. The search owns its futures and drops them before unlocking.
+
+`engine/src/discovery.rs` enumerates current private interfaces and requires a contiguous /24 or smaller address range. It skips network, broadcast and all local adapter addresses. [Native discovery](../development/NATIVE-DISCOVERY.md) reuses that allowlist for UDP sources. One ephemeral socket bound to the selected address sends SRCH to the directed broadcast on 987 and collects up to 64 replies in one second. The socket drops before targeted verification. At most 16 consoles run concurrently. Each checks up to two ports sequentially with 1.2 s connect and 3 s overall per port. Known applications prefer their usual port and stop on success. Unknown applications try both. The UI receives session details and a list of verified endpoints per console. Only endpoints expose Select. No device identity is saved.
+
+No usable native response or an explicit Search Network action starts the TCP sweep. Two fixed ports per eligible address yield at most 506 endpoints. Sixteen concurrent futures use the existing bound client with a 550 ms connection limit and no retries. The mandatory request can use the 1.25 second endpoint budget. Any optional request uses only the remaining time. At most 506 POSTs and 253 optional GETs are possible. The TCP connection gates request transmission. There is no extra pre-connect, ICMP or HTTP data to closed ports.
+
+Both ports require the same fixed application existence probe as manual verification. A valid lookup on 12800 is sufficient for Classic compatibility, with unknown version and unverified optional capabilities. Only targeted native verification with an ARIR00001 hint tries status there. On 12801, optional identification uses a fresh connection. GET status must report success, the exact PS4 Remote Package Installer service, a nonempty author of at most 64 bytes, a dotted numeric version of at most 16 bytes and a matching numeric port. Absent status, a closed connection, timeout, non-identifying error page or unsupported response leaves Classic compatibility intact. Only 404 and 405 mark status unsupported. Structured identity claims must validate completely. Conflicts and over-limit bodies fail closed. No fallback can manufacture a rawblue33 version or log capability. [Analysis and limitations](../development/CLASSIC-DISCOVERY.md) cover nonstandard mappings. Manual tests tolerate an unavailable optional status endpoint. Selection applies the existing settings and triggers a new manual check. No package is submitted.
+
+The capability record distinguishes confirmed, unsupported and unverified operations. Status absence is based on the endpoint response. GET log support for a validated 3.58 report reflects operator evidence for that version. No device identity is authenticated and no log is read to infer capability.
+
+`Receiver::lookup` validates four uppercase ASCII letters and five digits before posting. A successful boolean or lowercase boolean string is required. A present title may have no size. Decimal and hexadecimal representations must agree after checked u64 conversion. Null and omitted fields provide no size. The 64-bit all-ones sentinel and signed -1 indicate unavailable size. The presence field is authoritative. Malformed, overflowing or conflicting optional sizes leave size unknown without rejecting a valid presence or receiver probe. Negative replies ignore all sizes. Invalid presence, malformed protocol, rejection or transport failure means Unknown with a typed reason. A title match proves no package identity, version, DLC presence or storage location. It never changes a queue entry.
+
+`Receiver::receiver_log` uses GET only and accepts a bounded UTF-8 body. An explicit media type must be text/plain. The existing 3 s connect and 5 s request limits apply. No raw content flows through the JSON diagnostics path. The parameterless receiver_logs command requires a matching verified rawblue33 profile with confirmed log support. It uses the same exclusive receiver slot. Only Refresh Receiver Logs issues GET /api/log. The 64 KiB reply is rendered through a React text node in a scrollable preformatted view. Closing drops the view. Clipboard output uses only hard-coded labels and line counts generated in Rust. No raw line, URL or identifier is exported.
+
 ## v0.4.1 changes from a408791
 
 - The sole engine addition is PackageRef::source_path in engine/src/package.rs. It borrows the existing authorized path for Explorer and the source field. Validation, preview, scanning, queue and transfers remain unchanged.
@@ -47,7 +85,7 @@ The desktop consumes the terminal report and reserves the next slot under the sa
 
 Overall progress weights finished and active shares by package size. Skipped items are excluded and unsuccessful items count as outstanding in full. Receiver byte rate since submission, or finished bytes divided by accumulated duration, estimates remaining transfer time. Duration ends at the reported 100% sample and excludes verification and drain. HTTP throughput retains its independent rolling counter. Taskbar updates use the native window API. Optional completion uses a local message dialog with counts only.
 
-Version 1 preferences are replaced via a temporary file in local app data. Missing automatic and notification preferences default to false. Loading checks structure, private addresses, port, profile and folder syntax without opening the folder. The preferred interface must still be present to start. No queue, task history or tracing preference is restored. Closing during transfer or confirmation triggers a native warning.
+Version 1 preferences are replaced via a temporary file in local app data. Missing auto-advance and notification preferences default to false. Missing automatic Console Check preference defaults to true. Loading checks structure, private addresses, port, profile and folder syntax without opening the folder. The preferred interface must still be present to start. No queue, task history or tracing preference is restored. Closing during transfer or confirmation triggers a native warning.
 
 ## Reference review
 
@@ -67,14 +105,14 @@ The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/m
 
 | Receiver | PKG Nexus profile | Port | Evidence |
 | --- | --- | --- | --- |
-| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Physically transfer-tested on PS4 Pro. |
-| flatz v1.02 | Classic | 12800 | Physically transfer-tested on PS4 Pro. |
+| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
+| flatz v1.02 | Classic | 12800 | Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
 | rawblue33 V3.53 | rawblue33 | 12801 is the profile default. Verify on receiver. | Hardware unverified. |
 | Other versions and forks | As applicable | Verify on receiver | Unverified. |
 
 [rawblue33 releases](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases) lists V3.58 under the V3.53 project name. [flatz source](https://github.com/flatz/ps4_remote_pkg_installer) is the developer repository. [PKG-Zone](https://pkg-zone.com/details/FLTZ00003) is a third-party listing for Remote PKG Installer v1.02 (FLTZ00003). Obtain the receiver separately. Neither receiver is bundled.
 
-Profile labels and editable defaults come from ui/main.tsx. Only rawblue33 attempts the optional status GET. Classic uses the POST family and accepts string booleans and legacy bare hexadecimal numbers. The startup exception is limited to the first Classic poll. See [physical evidence](../release/PHYSICAL-VALIDATION.md).
+Profile labels and editable defaults come from ui/main.tsx. During manual tests and transfer preflight only rawblue33 attempts the optional status GET. Classic uses the POST family and accepts string booleans and legacy bare hexadecimal numbers. The startup exception is limited to the first Classic poll. See [physical evidence](../release/PHYSICAL-VALIDATION.md).
 
 `Profile` controls optional probing, with defaults editable in the UI. Every request uses a numeric address. UI strings come from the application. Only validated numeric version, task and progress fields and error codes cross from RPI. The following operations are sequential.
 

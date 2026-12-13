@@ -1,4 +1,10 @@
-# Physical acceptance · PKG Nexus 1.0.0
+# Physical validation
+
+## PKG Nexus 1.1.0
+
+The operator physically tested v1.1.0-beta.3 and reported no observed issues, including successful native discovery on both supported receivers, rawblue33 V3.58 and flatz Classic v1.02. The stable build carries forward that implementation with updated version metadata. The report did not enumerate individual checklist outcomes. The operator subsequently reported a successful final v1.1.0 smoke test. No additional transfer measurements or installation results were reported.
+
+## Physical acceptance · PKG Nexus 1.0.0
 
 **Decision** · The owner accepted rc.2 on a physical PS4 Pro and authorized local stable promotion conditional on refreshed checks. The stable application changes only the displayed and packaged version. No physical console was contacted during release preparation. A transfer report does not prove console installation or a successful launch.
 

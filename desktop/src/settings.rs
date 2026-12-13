@@ -1,8 +1,17 @@
 use super::*;
 use std::{io::Read, net::Ipv4Addr, path::Path};
 #[derive(Serialize, Deserialize)]
+struct Endpoint {
+    local: Ipv4Addr,
+    ip: Ipv4Addr,
+    port: u16,
+    profile: Profile,
+}
+#[derive(Serialize, Deserialize)]
 pub(super) struct Saved {
     version: u8,
+    #[serde(default)]
+    last_verified: Option<Endpoint>,
     #[serde(default)]
     pub(super) window: Option<Placement>,
     pub(super) settings: Settings,
@@ -12,6 +21,7 @@ impl Default for Saved {
     fn default() -> Self {
         Self {
             version: 1,
+            last_verified: None,
             window: None,
             folder: None,
             settings: Settings {
@@ -21,6 +31,7 @@ impl Default for Saved {
                 profile: Profile::Rawblue,
                 recursive: false,
                 automatic: false,
+                auto_check: true,
                 notify: false,
                 diagnostics: false,
             },
@@ -31,6 +42,24 @@ fn valid_ip(ip: &str) -> bool {
     ip.is_empty() || ip.parse::<Ipv4Addr>().is_ok_and(|v| v.is_private())
 }
 impl Saved {
+    pub(super) fn remember(&mut self, verified: &Settings) {
+        if let (Ok(local), Ok(ip)) = (verified.local.parse(), verified.ip.parse()) {
+            self.last_verified = Some(Endpoint {
+                local,
+                ip,
+                port: verified.port,
+                profile: verified.profile,
+            });
+        }
+    }
+    pub(super) fn remembered(&self) -> bool {
+        self.last_verified.as_ref().is_some_and(|e| {
+            self.settings.ip.parse() == Ok(e.ip)
+                && self.settings.local.parse() == Ok(e.local)
+                && self.settings.port == e.port
+                && self.settings.profile == e.profile
+        })
+    }
     pub(super) fn load(path: &Path) -> Option<Self> {
         let mut data = Vec::new();
         fs::File::open(path)
@@ -45,6 +74,16 @@ impl Saved {
         let s = &mut value.settings;
         if value.version != 1 || s.port == 0 || !valid_ip(&s.local) || !valid_ip(&s.ip) {
             return None;
+        }
+        // Restore the destination, never session trust. Receiver::new checks today's subnet.
+        if let Some(e) = &value.last_verified {
+            if !e.local.is_private() || !e.ip.is_private() || e.local == e.ip || e.port == 0 {
+                return None;
+            }
+            s.ip = e.ip.to_string();
+            s.local = e.local.to_string();
+            s.profile = e.profile;
+            s.port = e.port;
         }
         s.diagnostics = false;
         if value
@@ -184,7 +223,46 @@ mod tests {
         let s = saved.settings;
         assert_eq!(s.profile, Profile::Rawblue);
         assert_eq!(s.ip, "192.168.1.9");
+        assert!(s.auto_check);
         assert!(s.automatic && s.recursive && s.notify && !s.diagnostics);
+    }
+    #[test]
+    fn remembered_endpoint_survives_form_edits_but_requires_live_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut prefs = Saved::default();
+        let mut verified = prefs.settings.clone();
+        verified.ip = "192.168.2.8".into();
+        verified.local = "192.168.2.7".into();
+        verified.profile = Profile::Classic;
+        verified.port = 12800;
+        prefs.remember(&verified);
+        prefs.settings.ip = "192.168.2.5".into();
+        prefs.settings.auto_check = false;
+        prefs.write(&path).unwrap();
+        let restored = Saved::load(&path).unwrap();
+        assert!(restored.remembered() && restored.settings.same_receiver(&verified));
+        assert!(!restored.settings.auto_check);
+        let model = Model {
+            prefs: restored,
+            ..Default::default()
+        };
+        assert!(model.verified.is_none());
+        for bad in ["8.8.8.8", "192.168.2.7"] {
+            verified.ip = bad.into();
+            prefs.remember(&verified);
+            prefs.write(&path).unwrap();
+            assert!(Saved::load(&path).is_none());
+        }
+    }
+
+    #[test]
+    fn missing_interface_cannot_reconnect() {
+        let mut s = Saved::default().settings;
+        s.ip = "192.168.1.20".into();
+        // No private adapter enumeration can return the unspecified address.
+        s.local = "0.0.0.0".into();
+        assert!(matches!(s.receiver(None), Err(Fault::Interface)));
     }
     #[test]
     fn settings_round_trip_and_validate_without_opening_last_folder() {
