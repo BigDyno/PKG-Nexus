@@ -4,6 +4,8 @@
 
 **Windows x64 · v1.0.0 · Rust + Tauri**
 
+**[Official website](https://pkg-nexus.dvdata.ca/)** · [Download centre](https://pkg-nexus.dvdata.ca/download/) · [Setup guide](https://pkg-nexus.dvdata.ca/guide/) · [GitHub release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.0.0)
+
 PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Windows PC to a compatible Remote Package Installer (RPI) on your console. Build a queue, review its order and monitor each transfer over a trusted private network.
 
 ![PKG Nexus with four synthetic packages in the transfer queue](docs/screenshots/queue.png)
