@@ -1,6 +1,6 @@
 <img src="branding/nexus.svg" width="72" alt="PKG Nexus folded N">
 
-# PKG Nexus
+# PKG Nexus — PS4 Remote Package Installer Sender for Windows
 
 **Windows x64 · v1.1.0 · Rust + Tauri**
 
