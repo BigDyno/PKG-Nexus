@@ -1,5 +1,11 @@
 # Physical validation
 
+## PKG Nexus 1.1.1
+
+The operator confirmed that the exact 1.1.1 executable passed physical regression testing and a clean Windows x64 test with WebView2 installed and no separate VC++ Redistributable. Its SHA-256 is `D7F23BCDCAE76CEC2DDE28F4271EDCB066A2EF1C1D07231E0C504F08543A1650`. The operator did not specify the Windows build, receiver version or individual regression steps. No broader Windows or receiver compatibility is inferred.
+
+Separately, the operator reported successful operation and a PS4 package transfer on a second Windows computer with the **1.1.0 MSVC experiment** (SHA-256 `98D5010CCBB3D73360B23593100D56C24F5CAF8A1A4530BFAC7859E7CB6867AF`).
+
 ## PKG Nexus 1.1.0
 
 The operator physically tested v1.1.0-beta.3 and reported no observed issues, including successful native discovery on both supported receivers, rawblue33 V3.58 and flatz Classic v1.02. The stable build carries forward that implementation with updated version metadata. The report did not enumerate individual checklist outcomes. The operator subsequently reported a successful final v1.1.0 smoke test. No additional transfer measurements or installation results were reported.

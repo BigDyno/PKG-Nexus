@@ -2,7 +2,9 @@
 
 # PKG Nexus — PS4 Remote Package Installer Sender for Windows
 
-**Windows x64 · v1.1.0 · Rust + Tauri**
+**Windows x64 · v1.1.1 · Rust + Tauri**
+
+Run `pkg-nexus.exe` alone. The native WebView2 loader is built in. Microsoft Edge WebView2 Runtime remains required. See the [v1.1.1 release notes](docs/release/v1.1.1/RELEASE-NOTES.md).
 
 **Automatic Console Check is on by default.** Disable it under Settings → Console intelligence before verification if you want manual checks only. Checks send queued title IDs to the selected receiver over unencrypted LAN HTTP. See the [v1.1.0 release notes](docs/release/RELEASE-NOTES.md) for changes and limitations. Screenshots below show v1.1.0 with fictional demonstration data.
 
@@ -10,13 +12,13 @@
 
 PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Windows PC to a compatible Remote Package Installer (RPI) on your console. Build a queue, review its order and monitor each transfer over a trusted private network.
 
-[**Download v1.1.0 for Windows x64**](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.1.0/PKG-Nexus-v1.1.0-windows-x64.zip) · [Release notes and checksums](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.0)
+[**Download v1.1.1 for Windows x64**](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.1.1/PKG-Nexus-v1.1.1-windows-x64.zip) · [Release notes and checksums](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.1)
 
 ![PKG Nexus v1.1.0 dashboard with a verified receiver and demonstration queue](docs/screenshots/v1.1.0/dashboard.png)
 
 [Documentation index](docs/README.md) · [Security reporting](SECURITY.md)
 
-## New in v1.1.0 — Intelligent Console Discovery
+## Introduced in v1.1.0 — Intelligent Console Discovery
 
 **Discover. Understand. Transfer. Stay in control.**
 
@@ -63,8 +65,8 @@ See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical valida
 
 ## Install and transfer
 
-1. Obtain `PKG-Nexus-v1.1.0-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.1.0 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.0). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
-2. Extract the entire ZIP to a new folder you control. Keep `WebView2Loader.dll` beside `pkg-nexus.exe`. Run the executable as a normal user. No development tools or installer are required.
+1. Obtain `PKG-Nexus-v1.1.1-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.1.1 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.1). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
+2. Extract the entire ZIP to a new folder you control. Keep the license and notices. No adjacent DLL is needed. Run the executable as a normal user. No development tools or installer are required.
 3. Open **Console**, choose the PC interface on the PS4's private subnet, choose **Discover Console** and verify the selected result, or enter the console IP, receiver and port manually and choose **Test connection**. The verification time records a past check.
 4. Use **Add files**, **Scan folder** or drag and drop. Review folder matches before adding them. Enable recursive scanning in Settings if needed. Right-click a row or press Shift+F10 for details and actions.
 5. Review the destination and order. **Start queue** submits a real installation request. Keep both devices and the source storage awake. The PS4 must be able to connect back to the selected PC interface.
@@ -73,7 +75,7 @@ See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical valida
 To check the ZIP in PowerShell, run
 
 ```powershell
-Get-FileHash .\PKG-Nexus-v1.1.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PKG-Nexus-v1.1.1-windows-x64.zip -Algorithm SHA256
 ```
 
 Use local drives or a trusted SMB share accessible to the current Windows account. PKG Nexus streams directly from the selected file. Speed depends on source storage, network conditions and receiver behavior. Keep the share connected during transfer.
@@ -136,16 +138,16 @@ One selected receiver and one active transfer. A sleeping PS4 may be silent. Dis
 
 ## Build from source
 
-Use Node.js with npm, stable Rust with Cargo, rustfmt and Clippy, and a Windows x64 linker. This checkout was built with Node 26, Rust 1.100.1 GNU and MinGW-w64 GCC 16.2 with windres. WebView2 is required at run time. If this workspace has the ignored private toolchain, first run `. .\scripts\local-tools.ps1` in PowerShell. Other checkouts need their own toolchain.
+Use Node 26 with npm, rustup and a Visual Studio x64 developer PowerShell with MSVC C++ tools, DUMPBIN and the Windows SDK. The repository pins Rust 1.100.1 with rustfmt and Clippy and defaults to `x86_64-pc-windows-msvc`. Rustup installs the pin on first use. This workstation can instead use its verified project-local tools by running `. .\scripts\local-tools.ps1` from the repository root. The script changes only the current shell.
 
 ```powershell
 npm.cmd ci --ignore-scripts
 npm.cmd run build
 cargo build --locked --workspace
-.\target\debug\pkg-nexus.exe
+.\target\msvc\x86_64-pc-windows-msvc\debug\pkg-nexus.exe
 ```
 
-Use `npm.cmd run desktop` to rebuild the frontend and run from source. To package the tested GNU target run `.\scripts\portable.ps1`. Include the Rust standard-library copyright notice in the toolchain and review the bundled MinGW notices if changing toolchains. It builds the frontend and release executable, collects notices and writes the ZIP, CycloneDX inventory and external checksum manifest in `artifacts/v1.1.0/`. Internet access is used for dependency acquisition and auditing during development. The application bundles its assets and has no hosted service.
+Use `npm.cmd run desktop` to rebuild the frontend and run from source. Run `.\scripts\portable.ps1` from the repository root to build and verify the release, collect notices and write the ZIP, CycloneDX inventory and external checksum manifest in `artifacts/v1.1.1/`. Run `.\scripts\verify-portable.ps1` to repeat verification independently. Internet access is used for dependency acquisition and auditing during development. The application bundles its assets and has no hosted service.
 
 See [Architecture and compatibility](docs/architecture/ARCHITECTURE.md), [Testing](docs/development/TESTING.md), [Security](SECURITY.md), [Threat model](docs/security/THREAT-MODEL.md), [Notices](THIRD-PARTY-NOTICES.md), [Roadmap](docs/development/ROADMAP.md) and [Changelog](CHANGELOG.md).
 

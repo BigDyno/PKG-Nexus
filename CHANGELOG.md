@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 · 2026-12-15
+
+- Run `pkg-nexus.exe` by itself. The Windows x64 production build now uses pinned Rust MSVC and links the native WebView2 loader statically. Microsoft Edge WebView2 Runtime is still required.
+- The executable and portable ZIP are smaller than v1.1.0. The download retains the user guide, license and attribution notices.
+- Packaging verifies the static SDK input, executable protections and imports, ZIP contents, checksums and CycloneDX inventory. Transfer, queue and receiver behavior is unchanged.
+
 ## 1.1.0 · 2026-12-13
 
 - **Discover Console** finds nearby PS4s on the selected private network and verifies Remote Package Installer before offering selection. A TCP search runs when native discovery finds no usable consoles. Choose **Search Network** to look for additional receivers.

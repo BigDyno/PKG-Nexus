@@ -1,4 +1,4 @@
-// Flat inventory of locked inputs across targets plus the shipped binaries.
+// Flat inventory of locked inputs across targets, the static loader and shipped EXE.
 // No registry requests, absolute paths or host metadata.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -57,10 +57,11 @@ for (const [path, p] of Object.entries(npm.packages)) {
   );
 }
 add(
-  "WebView2Loader.dll",
+  "WebView2LoaderStatic.lib",
   "1.0.3800.47",
-  "pkg:generic/WebView2Loader.dll@1.0.3800.47",
-  digest("target/release/WebView2Loader.dll"),
+  "pkg:generic/WebView2LoaderStatic.lib@1.0.3800.47?arch=x64",
+  digest(process.argv[4]),
+  "Microsoft.Web.WebView2 SDK (see WebView2-LICENSE.txt)",
 );
 const component = {
   type: "application",
@@ -68,7 +69,7 @@ const component = {
   version: npm.version,
   "bom-ref": "pkg-nexus",
   licenses: [{ license: { id: "MIT" } }],
-  hashes: [digest("target/release/pkg-nexus.exe")],
+  hashes: [digest(process.argv[3])],
 };
 const bom = {
   bomFormat: "CycloneDX",

@@ -101,6 +101,8 @@ Reviewed public snapshots on 2026-12-12. Links pin the GitHub trees examined. No
 
 ## Compatibility matrix
 
+Version 1.1.1 changes the Windows toolchain and embeds the WebView2 loader. The receiver implementation is unchanged. The [physical record](../release/PHYSICAL-VALIDATION.md) distinguishes the operator's 1.1.1 regression and clean Windows checks from the earlier MSVC experiment. No new receiver versions were confirmed.
+
 The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/README) and [handler table](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/server.c) establish the classic POST operations. The [3.58 captures](https://github.com/pinkyBOZZ/PS-Package-Pusher/tree/b33b3267fa4eada7c999510e42b3b7effb0b644c/tests/fixtures/rpi-3.58) provide independent evidence for the lookup and progress fields. The operator confirmed a single v0.1.2 transfer on V3.58. The operator also confirmed automatic progression through two packages on v0.2.1.
 
 | Receiver | PKG Nexus profile | Port | Evidence |
