@@ -13,7 +13,22 @@ cargo test --workspace --locked
 cargo test --workspace --release --locked
 cargo build --workspace --locked
 cargo build --workspace --release --locked
+npm.cmd audit
+cargo deny --locked --target x86_64-pc-windows-msvc check advisories
+cargo deny --locked check advisories
+./scripts/portable.ps1
+./scripts/verify-portable.ps1
 ```
+
+## 1.1.1 and later Windows releases
+
+Use the pinned MSVC toolchain. Check `rustup show active-toolchain` and `rustc -vV` from the repository root. The release host and target must be `x86_64-pc-windows-msvc`. Use cargo-deny 0.22.3 and the SDK and Microsoft tools described in [build provenance](../release/v1.1.1/PROVENANCE.md). Earlier GNU instructions below are historical. CI runs the noninteractive suite and validates a local package without uploading it.
+
+Run `cargo test --locked -p pkg-nexus windows_taskbar_smoke -- --ignored --nocapture` on an interactive Windows desktop. Require 10%, 50%, 100% and clear. Keep receiver operations out of smoke tests.
+
+For packaging, use a clean shell without custom compiler flags. The script builds the embedded UI, checks the SDK hashes, remaps source paths and uses `target/msvc`. Review both manifests under `artifacts/v<version>/`. Verification checks exact archive paths, hashes, SBOM identity, file version, x64 GUI headers, normal dependencies, empty delay imports, ASLR, high-entropy ASLR and DEP. Investigate any new import before changing the allowlist. Check the full CycloneDX 1.5 schema and both lockfile inventories independently.
+
+Extract the verified ZIP. Copy only its EXE into an empty user-controlled directory. With a system-only PATH and a fresh external WEBVIEW2_USER_DATA_FOLDER, start there as a normal user. Verify the titled window, enabled Add files control, WebView2 children, no loaded external loader or VC redistributable in the app, normal close and child shutdown. Do not interact with a console. Repeat on a clean Windows x64 host with WebView2 installed and no separate VC++ redistributable where available. Use the same host, fresh profiles and alternating order for comparisons. See [1.1.1 results](../release/v1.1.1/TEST-RESULTS.txt).
 
 ## 1.1.0 stable
 

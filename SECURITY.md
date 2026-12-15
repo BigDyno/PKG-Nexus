@@ -40,7 +40,7 @@ The package folder command accepts an existing queue ID and an open flag. The re
 The v1.0.0 review covered the source, locked dependencies, loopback tests, packaged executable and limited process observations. No confirmed high or critical defect was identified in that scope. This is a point-in-time assessment. See [Release readiness](docs/release/RELEASE-READINESS.md) for coverage and remaining work.
 
 - Use the reviewed ZIP rather than a raw output from a development directory. Rust can embed absolute compiler source paths even in a stripped executable. The release script remaps workspace and registry prefixes and checks for residual private paths. Never redistribute unreviewed development or historical builds.
-- Verify the archive using a checksum obtained through a trusted channel. The executable is unsigned. Extract to a fresh user-owned directory and retain the supplied loader. Never run elevated or mix files from different builds.
+- Verify the archive using a checksum obtained through a trusted channel. The executable is unsigned. Extract to a fresh user-owned directory. The MSVC executable includes the loader. Never add DLLs, run elevated or mix files from different builds.
 - Version checks and IP filtering do not establish peer identity. Prior physical transfer evidence covers recommended rawblue33 V3.58 and flatz v1.02 on Classic (rc.2). V3.53 remains unverified. Treat automatic advancement as experimental. Completion cannot establish installation or guarantee that the receiver has released the URL.
 - The production renderer uses local assets and Tauri IPC. No app analytics, public API, background updater or online image provider was found. Windows, WebView2 servicing and authorized network shares can generate independent traffic. The portable smoke test sampled the app process only.
 - The CycloneDX inventory covers locked inputs across targets, including development packages. It does not enumerate every Windows component or determine whether a dependency is reachable. Keep reviewing advisories and license terms before distribution.
@@ -51,7 +51,8 @@ Both lockfiles are versioned. Inspect lockfile and license changes, review upstr
 
 ```powershell
 npm.cmd audit
-cargo deny --locked --target x86_64-pc-windows-gnu check advisories
+cargo deny --locked --target x86_64-pc-windows-msvc check advisories
+cargo deny --locked check advisories
 ```
 
 The second command requires cargo-deny. An advisory check does not verify code quality or the absence of vulnerabilities. Keep WebView2 current. Validate the ZIP against a trusted checksum. Do not run an executable beside an untrusted DLL. Complete hardware, dependency and licensing review before publishing future releases.

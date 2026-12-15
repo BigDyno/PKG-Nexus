@@ -1,4 +1,4 @@
-PKG Nexus 1.1.0
+PKG Nexus 1.1.1
 Portable Windows x64 - Stable release
 
 Send legally obtained single-file PS4 packages and homebrew to a compatible
@@ -7,8 +7,9 @@ Remote Package Installer (RPI) on your own trusted local network.
 Getting started
 1. Compare the ZIP's SHA-256 with the release manifest obtained through a
    trusted channel. The executable is unsigned. Extract the entire archive
-   into a new user-controlled folder. Keep WebView2Loader.dll beside
-   pkg-nexus.exe. Do not substitute DLLs from other downloads.
+   into a new user-controlled folder. The executable runs on its own.
+   It includes the static WebView2 loader. Do not add a loader DLL.
+   Retain the license and notices when sharing the software.
 2. Use Windows x64 with Microsoft Edge WebView2 Runtime installed.
    https://developer.microsoft.com/microsoft-edge/webview2/#download-section
    Run pkg-nexus.exe as a normal user. No developer tools are needed.

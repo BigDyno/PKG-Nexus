@@ -32,6 +32,12 @@ Start with the [project README](../README.md), the [official website](https://pk
 
 ## Release records
 
+### v1.1.1
+
+- [Release notes and comparison](release/v1.1.1/RELEASE-NOTES.md)
+- [Build provenance](release/v1.1.1/PROVENANCE.md) and [validation results](release/v1.1.1/TEST-RESULTS.txt)
+- [CycloneDX inventory](release/v1.1.1/SBOM.cdx.json) and [PE inspection](release/v1.1.1/PE.txt)
+
 ### v1.1.0
 
 - [Release notes](release/RELEASE-NOTES.md)

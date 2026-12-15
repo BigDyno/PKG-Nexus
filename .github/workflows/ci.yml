@@ -21,8 +21,11 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - run: rustup default stable
+      - name: Install repository toolchain
+        run: |
+          $pin = (Get-Content -Raw rust-toolchain.toml | Select-String 'channel = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $pin --profile minimal --component rustfmt,clippy
+          if ($LASTEXITCODE -or (rustc -vV) -notcontains 'host: x86_64-pc-windows-msvc') { throw 'MSVC toolchain required' }
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
@@ -30,7 +33,17 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+      - run: cargo build --locked --workspace
+      - run: cargo test --locked --workspace --release
       - run: cargo build --locked --workspace --release
+      - name: Package and verify the portable MSVC build locally
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC tools missing' }
+          $vc = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
+          $env:Path = "$vs\VC\Tools\MSVC\$vc\bin\Hostx64\x64;$env:Path"
+          ./scripts/portable.ps1
       - run: npm audit
       - run: cargo install cargo-deny --version 0.22.3 --locked
+      - run: cargo deny --locked --target x86_64-pc-windows-msvc check advisories
       - run: cargo deny --locked check advisories

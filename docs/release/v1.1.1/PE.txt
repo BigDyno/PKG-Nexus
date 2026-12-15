@@ -1,0 +1,57 @@
+PKG Nexus 1.1.1 x64, DLL characteristics 0x8160, CFG bit False
+ASLR, high-entropy ASLR, relocations and DEP present. Delay directory empty.
+advapi32.dll
+api-ms-win-core-synch-l1-2-0.dll
+api-ms-win-core-winrt-error-l1-1-0.dll
+api-ms-win-crt-convert-l1-1-0.dll
+api-ms-win-crt-heap-l1-1-0.dll
+api-ms-win-crt-locale-l1-1-0.dll
+api-ms-win-crt-math-l1-1-0.dll
+api-ms-win-crt-runtime-l1-1-0.dll
+api-ms-win-crt-stdio-l1-1-0.dll
+api-ms-win-crt-string-l1-1-0.dll
+bcryptprimitives.dll
+combase.dll
+comctl32.dll
+dwmapi.dll
+gdi32.dll
+imm32.dll
+iphlpapi.dll
+kernel32.dll
+msimg32.dll
+ntdll.dll
+ole32.dll
+oleaut32.dll
+shell32.dll
+shlwapi.dll
+user32.dll
+ws2_32.dll
+8664 machine (x64)
+2 subsystem (Windows GUI)
+8160 DLL characteristics
+High Entropy Virtual Addresses
+Dynamic base
+NX compatible
+B45000 [    5BFC] RVA [size] of Base Relocation Directory
+0 [       0] RVA [size] of Delay Import Directory
+6B21ADC6 cv            26 008ED474   8EBC74    Format: RSDS, {832C18EB-41F8-4759-819F-3648AF622009}, 1, pkg_nexus.pdb
+6B21ADC6 feat          14 008ED49C   8EBC9C    Counts: Pre-VC++ 11.00=486, C/C++=60, /GS=60, /sdl=0, guardN=60
+0000000140801CC8 Guard CF address of check-function pointer
+0000000140801CD8 Guard CF address of dispatch-function pointer
+0000000000000000 Guard CF function table
+0 Guard CF function count
+00000100 Guard Flags
+0000000000000000 Guard CF address taken IAT entry table
+0 Guard CF address taken IAT entry count
+0000000000000000 Guard CF long jump target table
+0 Guard CF long jump target count
+0000000000000000 Guard RF address of failure-function
+0000000000000000 Guard RF address of failure-function pointer
+0000000000000000 Guard RF address of stack pointer verification function pointer
+0000000000000000 Guard EH continuation table
+0 Guard EH continuation count
+0000000140801CD0 Guard XFG address of check-function pointer
+0000000140801CE0 Guard XFG address of dispatch-function pointer
+0000000140801CE8 Guard XFG address of dispatch-table-function pointer
+0000000140801CF0 CastGuard OS determined failure mode
+0000000140801CF8 Guard memcpy function pointer

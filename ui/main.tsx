@@ -1293,7 +1293,7 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small className="version">v1.1.0</small>
+        <small className="version">v1.1.1</small>
         <span className="spacer" />
         <span className="lan">
           <Icon name="shield" />
