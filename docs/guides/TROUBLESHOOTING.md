@@ -28,6 +28,6 @@
 - **Package unavailable.** Check the source has not moved or changed. For SMB verify access through Windows as the same user. Slow or disconnected storage can delay operations. Re-add changed files after review.
 - **Unexpected speed or size.** PC bytes include repeated requests and range reads. Queue averages use package bytes and elapsed transfer time. Compare storage and network conditions before attributing a slowdown.
 - **Missing artwork.** Encrypted, unsupported or malformed images use a local fallback. Ambiguous title matches cannot supply inherited art.
-- **Startup or display issues.** Extract both files to a new folder. Verify WebView2 and the ZIP hash. Keep Windows protections enabled. Close the app before resetting private settings as described in README.md.
+- **Startup or display issues.** Extract the verified ZIP to a new folder and keep the licensing notices. No adjacent loader DLL is required in v1.1.1. Verify WebView2 and the ZIP hash. Keep Windows protections enabled. Close the app before resetting private settings as described in README.md.
 
 For a reproducible problem enable the session-only protocol log and follow [Diagnostics](DIAGNOSTICS.md). Remove private information before sharing. See [Security](../../SECURITY.md) for sensitive reports.

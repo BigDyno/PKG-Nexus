@@ -4,7 +4,7 @@
 
 **Windows x64 · v1.1.1 · Rust + Tauri**
 
-Run `pkg-nexus.exe` alone. The native WebView2 loader is built in. Microsoft Edge WebView2 Runtime remains required. See the [v1.1.1 release notes](docs/release/v1.1.1/RELEASE-NOTES.md).
+**Smaller. Simpler. Standalone.** Run `pkg-nexus.exe` alone: the native WebView2 loader is built in. The full portable ZIP is **3.75 MiB (36.6% smaller than v1.1.0)**; the executable is 24.6% smaller. Microsoft Edge WebView2 Runtime remains required. Keep the supplied licensing notices. See the [v1.1.1 release notes](docs/release/v1.1.1/RELEASE-NOTES.md).
 
 **Automatic Console Check is on by default.** Disable it under Settings → Console intelligence before verification if you want manual checks only. Checks send queued title IDs to the selected receiver over unencrypted LAN HTTP. See the [v1.1.0 release notes](docs/release/RELEASE-NOTES.md) for changes and limitations. Screenshots below show v1.1.0 with fictional demonstration data.
 
@@ -120,7 +120,7 @@ A dropped HTTP request can restart with a byte range while the session is active
 
 | Symptom | First check |
 | --- | --- |
-| Window fails to open | Check WebView2 Runtime and extract both runtime files together from the verified ZIP. |
+| Window fails to open | Check WebView2 Runtime and extract the verified ZIP to a fresh folder. No adjacent loader DLL is required. |
 | Connection test fails | Check RPI, the profile, receiver port and selected private interface. Avoid guest network isolation and unintended VPN routes. |
 | Waiting for receiver to initialize transfer statistics | Classic may need one poll to populate counters. Leave the current task running. Repeated invalid polls trigger the existing retry warning. |
 | Test works but no download starts | Check inbound access for the app on the trusted private network. Keep the firewall enabled. A successful control request only tests one direction. |
@@ -132,7 +132,7 @@ See [Troubleshooting](docs/guides/TROUBLESHOOTING.md) for receiver-specific step
 
 ## Privacy and limits
 
-RPI and package downloads use unencrypted HTTP. IP checks cannot authenticate a console cryptographically. Use a trusted LAN, never forward ports and avoid untrusted shares. The app has no telemetry or online artwork service. Settings include private paths and addresses. Review screenshots, clipboard history and log excerpts before sharing. Read [Security](SECURITY.md) and the [threat model](docs/security/THREAT-MODEL.md).
+RPI and package downloads use unencrypted HTTP. IP checks cannot authenticate a console cryptographically. Use a trusted LAN, never forward ports and avoid untrusted shares. PKG Nexus itself has no telemetry or online artwork service. The installed Microsoft WebView2 Runtime is a separate component with its own diagnostic and privacy settings. Settings include private paths and addresses. Review screenshots, clipboard history and log excerpts before sharing. Read [Security](SECURITY.md) and the [threat model](docs/security/THREAT-MODEL.md).
 
 One selected receiver and one active transfer. A sleeping PS4 may be silent. Discovery never wakes a console. Private IPv4 only. Up to 2,048 queued packages. One scan can check 100,000 entries and 4,096 directories for 2,048 candidates. Use smaller folders if the limit is reached. Network shares use the current account. Slow storage can delay cancellation until the current OS operation returns. No library, persistent resume, split packages, public URLs, payloads, installers for the receiver, or background service. Basic header checks cannot establish authenticity, ownership or installability.
 
