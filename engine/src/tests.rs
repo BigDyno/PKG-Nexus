@@ -1,6 +1,10 @@
 use super::*;
 mod diagnostics;
+mod persistence;
 mod queue;
+thread_local! {
+    pub(crate) static FORBID_QUEUE_IO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 mod read_only;
 use crate::server::Server;
 use axum::{

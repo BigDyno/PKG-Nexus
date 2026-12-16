@@ -18,7 +18,7 @@ use std::net::Ipv4Addr;
 
 pub type Result<T> = std::result::Result<T, Fault>;
 
-#[derive(Debug, Copy, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub enum Fault {
     Interface,
     SubnetTooLarge,

@@ -33,6 +33,11 @@ impl Package {
 
     /// Keep the validated handle for the entire transfer. No request ever reopens a path.
     pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(test)]
+        assert!(
+            !crate::tests::FORBID_QUEUE_IO.get(),
+            "package open during decode"
+        );
         if !path.is_absolute()
             || !path
                 .extension()
@@ -67,35 +72,8 @@ impl Package {
         }
         let mut h = [0u8; 0x438];
         file.read_exact(&mut h).map_err(|_| Fault::FileAccess)?;
-        let word = |i: usize| u32::from_be_bytes(h[i..i + 4].try_into().unwrap()) as u64;
-        let count = word(0x10);
-        let table = word(0x18);
-        let declared = u64::from_be_bytes(h[0x430..].try_into().unwrap());
-        let id = &h[0x40..0x64];
-        if &h[..4] != b"\x7fCNT"
-            || !(1..=65536).contains(&count)
-            || table < 0x438
-            || table + 32 * count > size
-            || declared != size
-            || id[6] != b'-'
-            || id[16] != b'_'
-            || id[19] != b'-'
-            || !id
-                .iter()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-        {
-            return Err(Fault::Header);
-        }
-        let name = path
-            .file_name()
-            .ok_or(Fault::FileType)?
-            .to_string_lossy()
-            .chars()
-            .filter(|c| {
-                !c.is_control() && !matches!(*c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-            })
-            .take(255)
-            .collect();
+        let id = header_id(&h, size)?;
+        let name = display_name(path)?;
         Ok(Self {
             fingerprint: Fingerprint {
                 identity: identity(&file)?,
@@ -111,7 +89,45 @@ impl Package {
             },
         })
     }
+}
 
+pub(crate) fn header_id(h: &[u8; 0x438], size: u64) -> Result<&[u8]> {
+    let word = |i: usize| u32::from_be_bytes(h[i..i + 4].try_into().unwrap()) as u64;
+    let count = word(0x10);
+    let table = word(0x18);
+    let declared = u64::from_be_bytes(h[0x430..].try_into().unwrap());
+    let id = &h[0x40..0x64];
+    if &h[..4] != b"\x7fCNT"
+        || !(1..=65536).contains(&count)
+        || table < 0x438
+        || table + 32 * count > size
+        || declared != size
+        || id[6] != b'-'
+        || id[16] != b'_'
+        || id[19] != b'-'
+        || !id
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    {
+        return Err(Fault::Header);
+    }
+    Ok(id)
+}
+
+pub(crate) fn display_name(path: &Path) -> Result<String> {
+    Ok(path
+        .file_name()
+        .ok_or(Fault::FileType)?
+        .to_string_lossy()
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(*c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+        })
+        .take(255)
+        .collect())
+}
+
+impl Package {
     pub(crate) fn read(&self, offset: u64, count: usize) -> io::Result<Vec<u8>> {
         let mut data = vec![0; count];
         #[cfg(windows)]
@@ -265,16 +281,16 @@ fn identity(file: &File) -> Result<(u64, u64, u64)> {
 }
 
 #[derive(Clone, PartialEq)]
-struct Fingerprint {
-    identity: (u64, u64, u64),
-    modified: std::time::SystemTime,
-    header: [u8; 0x438],
+pub(crate) struct Fingerprint {
+    pub(crate) identity: (u64, u64, u64),
+    pub(crate) modified: std::time::SystemTime,
+    pub(crate) header: [u8; 0x438],
 }
 
 #[derive(Clone)]
 pub struct PackageRef {
     path: PathBuf,
-    fingerprint: Fingerprint,
+    pub(crate) fingerprint: Fingerprint,
     pub(crate) meta: Metadata,
 }
 impl PackageRef {

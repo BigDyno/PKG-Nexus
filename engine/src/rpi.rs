@@ -41,7 +41,7 @@ fn network(e: reqwest::Error) -> Fault {
 
 /// The wire value is a 32-bit status word. Preserve its bits even when RPI
 /// prints it as a negative C int. Serde sends the exact unsigned value to IPC.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RpiCode(pub u32);
 
 impl std::fmt::Debug for RpiCode {
@@ -364,6 +364,11 @@ impl Receiver {
         self
     }
     pub fn new(local: Ipv4Addr, ip: Ipv4Addr, port: u16, profile: Profile) -> Result<Self> {
+        #[cfg(test)]
+        assert!(
+            !crate::tests::FORBID_QUEUE_IO.get(),
+            "receiver probe during decode"
+        );
         let adapters = interfaces()?;
         let nic = adapters
             .iter()
@@ -401,6 +406,11 @@ impl Receiver {
         connect: Duration,
         timeout: Duration,
     ) -> Result<Self> {
+        #[cfg(test)]
+        assert!(
+            !crate::tests::FORBID_QUEUE_IO.get(),
+            "receiver client during decode"
+        );
         let http = Client::builder()
             .no_proxy()
             .local_address(std::net::IpAddr::V4(local))

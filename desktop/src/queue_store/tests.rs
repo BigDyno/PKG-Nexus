@@ -1,0 +1,237 @@
+use super::*;
+use nexus_engine::{PackageRef, queue::Queue};
+use std::fs;
+use tempfile::{TempDir, tempdir};
+
+fn setup() -> (TempDir, Store, Queue) {
+    let dir = tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let path = dir.path().join("synthetic.pkg");
+    let mut bytes = [0u8; 2048];
+    bytes[..4].copy_from_slice(b"\x7fCNT");
+    bytes[0x13] = 1;
+    bytes[0x1a] = 5;
+    bytes[0x40..0x64].copy_from_slice(b"IV0000-TEST00001_00-0123456789ABCDEF");
+    bytes[0x430..0x438].copy_from_slice(&2048u64.to_be_bytes());
+    fs::write(&path, bytes).unwrap();
+    let mut q = Queue::default();
+    q.append(vec![PackageRef::inspect(&path).unwrap()]).unwrap();
+    (dir, store, q)
+}
+fn snap(q: &Queue, g: u64) -> Snapshot {
+    Snapshot::capture(q, g, |_| None).unwrap()
+}
+fn historical(e: Evidence) -> Snapshot {
+    match e {
+        Evidence::Historical(s) => s,
+        _ => panic!("expected historical evidence"),
+    }
+}
+
+#[test]
+fn ownership_survives_replacement_and_releases_on_drop() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    store.save(&snap(&q, 2)).unwrap();
+    assert!(Store::open(d.path()).is_err());
+    #[cfg(windows)]
+    assert!(fs::remove_file(d.path().join("queue.lock")).is_err());
+    drop(store);
+    assert!(Store::open(d.path()).is_ok());
+}
+
+#[test]
+fn monotonic_across_reopen_and_out_of_order_delivery() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    store.save(&snap(&q, 4)).unwrap();
+    drop(store);
+    let mut store = Store::open(d.path()).unwrap();
+    for generation in [4, 2, 3] {
+        assert!(matches!(
+            store.save(&snap(&q, generation)),
+            Err(Error::Stale)
+        ));
+    }
+    let review = store.inspect().unwrap();
+    assert_eq!(historical(review.primary), snap(&q, 4));
+    assert_eq!(historical(review.backup), snap(&q, 1));
+}
+
+#[test]
+fn corrupted_or_missing_primary_never_promotes_backup() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    store.save(&snap(&q, 2)).unwrap();
+    let primary = d.path().join("queue.json");
+    fs::write(&primary, b"{").unwrap();
+    let review = store.inspect().unwrap();
+    assert!(matches!(review.primary, Evidence::Invalid(Invalid::Format)));
+    assert_eq!(historical(review.backup), snap(&q, 1));
+    assert!(matches!(store.save(&snap(&q, 3)), Err(Error::NeedsReview)));
+    fs::remove_file(primary).unwrap();
+    assert!(matches!(store.save(&snap(&q, 4)), Err(Error::NeedsReview)));
+    fs::write(d.path().join("queue.json.bak"), b"{").unwrap();
+    assert!(matches!(
+        store.inspect().unwrap().backup,
+        Evidence::Invalid(_)
+    ));
+    assert!(matches!(store.save(&snap(&q, 5)), Err(Error::NeedsReview)));
+}
+
+#[test]
+fn damaged_backup_both_corrupt_and_oversize_are_preserved() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    let backup = d.path().join("queue.json.bak");
+    fs::write(&backup, b"{").unwrap();
+    assert!(matches!(store.save(&snap(&q, 2)), Err(Error::NeedsReview)));
+    let primary = d.path().join("queue.json");
+    fs::write(&primary, b"bad").unwrap();
+    assert!(matches!(store.save(&snap(&q, 3)), Err(Error::NeedsReview)));
+    File::create(&primary)
+        .unwrap()
+        .set_len(MAX_BYTES as u64 + 1)
+        .unwrap();
+    assert!(matches!(
+        store.inspect().unwrap().primary,
+        Evidence::Invalid(Invalid::Size)
+    ));
+    assert!(matches!(store.save(&snap(&q, 4)), Err(Error::NeedsReview)));
+    assert_eq!(fs::read(backup).unwrap(), b"{");
+}
+
+#[test]
+fn future_schema_in_either_slot_blocks_even_clear() {
+    for slot in ["queue.json", "queue.json.bak"] {
+        let (d, mut store, q) = setup();
+        store.save(&snap(&q, 1)).unwrap();
+        let path = d.path().join(slot);
+        let future = br#"{"schema_version":2,"new_field":true}"#;
+        fs::write(&path, future).unwrap();
+        assert!(matches!(
+            store.save(&snap(&Queue::default(), 2)),
+            Err(Error::NeedsReview)
+        ));
+        assert_eq!(fs::read(path).unwrap(), future);
+    }
+}
+
+#[test]
+fn interruption_before_primary_replace_keeps_committed_snapshot() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    let result = store.commit(&snap(&q, 2), |path, bytes| {
+        if path.ends_with("queue.json") {
+            fs::write(d.path().join("orphan.tmp"), &bytes[..30])?;
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        replace(path, bytes)
+    });
+    assert!(matches!(result, Err(Error::Io(_))));
+    drop(store);
+    let mut store = Store::open(d.path()).unwrap();
+    let review = store.inspect().unwrap();
+    assert_eq!(historical(review.primary), snap(&q, 1));
+    assert_eq!(historical(review.backup), snap(&q, 1));
+    store.save(&snap(&q, 3)).unwrap();
+}
+
+#[test]
+fn failed_backup_write_leaves_primary_untouched() {
+    let (_d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    let result = store.commit(&snap(&q, 2), |path, _| {
+        assert!(path.ends_with("queue.json.bak"));
+        Err(io::ErrorKind::PermissionDenied.into())
+    });
+    assert!(matches!(result, Err(Error::Io(_))));
+    assert_eq!(historical(store.inspect().unwrap().primary), snap(&q, 1));
+}
+
+#[test]
+fn clear_retires_old_backup_and_stale_jobs() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    store.save(&snap(&q, 2)).unwrap();
+    let empty = snap(&Queue::default(), 4);
+    store.save(&empty).unwrap();
+    assert!(matches!(store.save(&snap(&q, 3)), Err(Error::Stale)));
+    let review = store.inspect().unwrap();
+    assert_eq!(historical(review.primary), empty);
+    assert_eq!(historical(review.backup), empty);
+    fs::write(d.path().join("queue.json"), b"bad").unwrap();
+    assert!(
+        historical(store.inspect().unwrap().backup)
+            .items()
+            .is_empty()
+    );
+    assert!(matches!(store.save(&snap(&q, 5)), Err(Error::NeedsReview)));
+}
+
+#[test]
+fn interrupted_clear_blocks_older_primary() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    let empty = snap(&Queue::default(), 2);
+    let result = store.commit(&empty, |path, bytes| {
+        if path.ends_with("queue.json") {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        replace(path, bytes)
+    });
+    assert!(matches!(result, Err(Error::Io(_))));
+    drop(store);
+    let mut store = Store::open(d.path()).unwrap();
+    assert_eq!(historical(store.inspect().unwrap().backup), empty);
+    assert!(matches!(store.save(&snap(&q, 3)), Err(Error::NeedsReview)));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_replace_denied_by_existing_handle() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, mut store, q) = setup();
+    store.save(&snap(&q, 1)).unwrap();
+    let handle = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(dir.path().join("queue.json"))
+        .unwrap();
+    assert!(matches!(store.save(&snap(&q, 2)), Err(Error::Io(_))));
+    drop(handle);
+    assert_eq!(historical(store.inspect().unwrap().primary), snap(&q, 1));
+    store.save(&snap(&q, 3)).unwrap();
+}
+
+#[test]
+fn independent_process_cannot_take_lock() {
+    const PROBE: &str = "NEXUS_TEST_LOCK_PROBE_DIR";
+    if let Some(dir) = std::env::var_os(PROBE) {
+        assert!(Store::open(Path::new(&dir)).is_err());
+        println!("writer excluded");
+        return;
+    }
+    let (d, _store, _q) = setup();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "queue_store::tests::independent_process_cannot_take_lock",
+            "--nocapture",
+        ])
+        .env(PROBE, d.path())
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success()
+            && String::from_utf8_lossy(&child.stdout).contains("writer excluded")
+    );
+}
+
+#[test]
+fn removing_the_primary_during_ownership_blocks_writes() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 7)).unwrap();
+    fs::remove_file(d.path().join("queue.json")).unwrap();
+    assert!(matches!(store.save(&snap(&q, 5)), Err(Error::NeedsReview)));
+}

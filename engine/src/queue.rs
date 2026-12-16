@@ -2,7 +2,9 @@ use crate::{Fault, Metadata, PackageRef, Report, Result, Stage, scan::LIMIT};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub mod persistence;
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Pending,
     Transferring,
