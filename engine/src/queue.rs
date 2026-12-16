@@ -23,6 +23,7 @@ pub struct Row {
     pub elapsed_ms: u64,
     pub fault: Option<Fault>,
 }
+#[derive(Clone)]
 struct Item {
     row: Row,
     file: PackageRef,
@@ -37,7 +38,7 @@ pub enum Edit {
     Skip(u64),
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Queue {
     items: Vec<Item>,
     serial: u64,
@@ -48,6 +49,25 @@ pub struct Queue {
     pub stopping: bool,
 }
 impl Queue {
+    /// Only the serial may cross a restart. No historical row grants access.
+    pub fn empty_after(last_id: u64) -> Self {
+        Self {
+            serial: last_id,
+            ..Self::default()
+        }
+    }
+
+    pub fn next_pending(&self) -> Option<u64> {
+        self.items
+            .iter()
+            .find(|i| i.row.status == Status::Pending)
+            .map(|i| i.row.id)
+    }
+
+    pub fn states(&self) -> impl Iterator<Item = (u64, Status)> + '_ {
+        self.items.iter().map(|i| (i.row.id, i.row.status))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -97,7 +117,9 @@ impl Queue {
     pub fn append(&mut self, files: Vec<PackageRef>) -> Result<usize> {
         let mut seen: HashSet<_> = self.items.iter().map(|i| i.file.key()).collect();
         let files: Vec<_> = files.into_iter().filter(|f| seen.insert(f.key())).collect();
-        if self.items.len() + files.len() > LIMIT {
+        if self.items.len() + files.len() > LIMIT
+            || self.serial.saturating_add(files.len() as u64) > persistence::MAX_ID
+        {
             return Err(Fault::Limit);
         }
         let added = files.len();

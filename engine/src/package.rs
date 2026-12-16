@@ -252,6 +252,38 @@ pub(crate) fn guard_dirs(dir: &Path) -> Result<Vec<File>> {
     Ok(guards)
 }
 
+/// Pin every component of an existing application data directory. Unlike
+/// package inputs, persistence must never traverse a share or mapped drive.
+pub fn pin_local_directory(dir: &Path) -> Result<Vec<File>> {
+    check_path(dir)?;
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, QueryDosDeviceW};
+        let Some(Component::Prefix(prefix)) = dir.components().next() else {
+            return Err(Fault::FileType);
+        };
+        let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+            return Err(Fault::FileType);
+        };
+        let drive = [letter as u16, 58, 0];
+        let root = [letter as u16, 58, 92, 0];
+        let mut target = [0u16; 1024];
+        // SAFETY: terminated input strings and writable buffer of the supplied length.
+        let count =
+            unsafe { QueryDosDeviceW(drive.as_ptr(), target.as_mut_ptr(), target.len() as u32) };
+        let device = String::from_utf16_lossy(&target[..count as usize]);
+        let volume = device.split('\0').next().unwrap_or_default();
+        if !volume.strip_prefix(r"\Device\HarddiskVolume").is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+            // SAFETY: root is a terminated drive root string. DRIVE_FIXED = 3.
+            || unsafe { GetDriveTypeW(root.as_ptr()) } != 3
+        {
+            return Err(Fault::FileType);
+        }
+    }
+    guard_dirs(dir)
+}
+
 #[cfg(windows)]
 fn identity(file: &File) -> Result<(u64, u64, u64)> {
     use std::os::windows::io::AsRawHandle;

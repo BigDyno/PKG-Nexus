@@ -120,6 +120,8 @@ type Row = {
 };
 type Preview = [string, Fault | null, Meta | null];
 type View = {
+  storage: "Ready" | "Saving" | "Review" | "Unavailable" | "Uncertain";
+  sealing: boolean;
   inventory: Inventory;
   remembered: boolean;
   detection: Detection | null;
@@ -172,6 +174,7 @@ const faults: Record<string, string> = {
   FileAccess: "Cannot read this package. Check access and the network share.",
   Limit: "Queue limit reached. Select fewer packages (2,048 maximum).",
   Settings: "Cannot save preferences. Check local app data permissions.",
+  QueueStorage: "Queue storage is unavailable. Transfers are blocked.",
   Changed: "File changed since selection. Remove it and add it again.",
   DrainTimeout:
     "An HTTP request was still open at shutdown. Check Downloads on the console.",
@@ -903,6 +906,15 @@ function App() {
   const tick = useRef(0);
   const scanId = useRef(-1);
   const active = view?.active ?? null;
+  const storageError =
+    view?.storage === "Review"
+      ? "Saved queue needs review. This build cannot restore it. Preserve the queue files. Transfers are blocked."
+      : view?.storage === "Unavailable"
+        ? "Queue storage unavailable. Close other Nexus instances and check local app data permissions, then restart."
+        : view?.storage === "Uncertain"
+          ? "Queue save unconfirmed. New transfers blocked. Preserve the queue files and check console Downloads."
+          : "";
+  const queueLocked = !!storageError || !!view?.sealing;
   const r = view?.report,
     p = r?.progress,
     c = view?.counts;
@@ -1262,7 +1274,7 @@ function App() {
     <div className="line actions">
       {" "}
       <button
-        disabled={busy || view?.scanning}
+        disabled={busy || queueLocked || view?.scanning}
         onClick={() => action("choose", { folder: true })}
       >
         <Icon name="folder" />
@@ -1270,7 +1282,7 @@ function App() {
       </button>
       <button
         className="accent"
-        disabled={busy || view?.scanning}
+        disabled={busy || queueLocked || view?.scanning}
         onClick={() => action("choose", { folder: false })}
       >
         <Icon name="plus" />
@@ -1580,11 +1592,15 @@ function App() {
         </div>
         {expanded && connectionFields}
       </section>
-      {error && (
-        <div role="alert">
-          {error}
-          <button onClick={() => alert("")}>Dismiss</button>
-        </div>
+      {storageError ? (
+        <div role="alert">{storageError}</div>
+      ) : (
+        error && (
+          <div role="alert">
+            {error}
+            <button onClick={() => alert("")}>Dismiss</button>
+          </div>
+        )
       )}
 
       <section className={"queue " + (view?.dragging ? "drag" : "")}>
@@ -1593,6 +1609,7 @@ function App() {
             <Icon name="box" />
             Package queue
           </h2>
+          {view?.storage === "Saving" && <small role="status">Saving…</small>}
           <span className="count" title="Visible / total packages">
             {visible.length}/{rows.length}
           </span>
@@ -1814,11 +1831,15 @@ function App() {
             </>
           ) : blocked ? (
             <>
-              <button onClick={() => act({ Skip: blocked.id })}>
+              <button
+                disabled={queueLocked}
+                onClick={() => act({ Skip: blocked.id })}
+              >
                 Skip package
               </button>
               <button
                 className="accent"
+                disabled={queueLocked}
                 onClick={() => act({ Retry: blocked.id })}
               >
                 Retry package
@@ -1829,7 +1850,7 @@ function App() {
               <button onClick={() => action("stop_after")}>End queue</button>
               <button
                 className="primary"
-                disabled={busy}
+                disabled={busy || queueLocked}
                 onClick={() => start(true)}
               >
                 Confirm &amp; continue
@@ -1839,7 +1860,10 @@ function App() {
             <button
               className="primary"
               disabled={
-                locked || !ready || !rows.some((x) => x.status === "Pending")
+                locked ||
+                queueLocked ||
+                !ready ||
+                !rows.some((x) => x.status === "Pending")
               }
               onClick={() => start(false)}
             >

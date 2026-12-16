@@ -29,6 +29,30 @@ fn historical(e: Evidence) -> Snapshot {
 }
 
 #[test]
+fn storage_directory_cannot_be_substituted_through_an_ancestor() {
+    let d = tempdir().unwrap();
+    let parent = d.path().join("parent");
+    fs::create_dir(&parent).unwrap();
+    let dir = parent.join("local.pkgnexus.desktop");
+    let guard = Store::application(&dir).unwrap();
+    #[cfg(windows)]
+    assert!(fs::rename(&parent, d.path().join("renamed")).is_err());
+    drop(guard);
+    let link = d.path().join("alias");
+    #[cfg(windows)]
+    if let Err(e) = std::os::windows::fs::symlink_dir(&parent, &link) {
+        if e.raw_os_error() == Some(1314) {
+            eprintln!("Symlink creation privilege unavailable. Ancestor rename check completed.");
+            return;
+        }
+        panic!("unexpected symlink error: {e}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&parent, &link).unwrap();
+    assert!(Store::application(&link.join("local.pkgnexus.desktop")).is_err());
+}
+
+#[test]
 fn ownership_survives_replacement_and_releases_on_drop() {
     let (d, mut store, q) = setup();
     store.save(&snap(&q, 1)).unwrap();

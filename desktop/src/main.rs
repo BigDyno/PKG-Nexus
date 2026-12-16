@@ -6,7 +6,9 @@ use nexus_engine::{
     run,
     scan::{self, Candidate, Counts},
 };
+mod execution;
 mod inventory;
+mod persistence;
 mod receiver_logs;
 mod settings;
 use serde::{Deserialize, Serialize};
@@ -69,6 +71,12 @@ struct Model {
     verified: Option<(Settings, u64)>,
     detection: Option<Detection>,
     queue: Queue,
+    persistence: persistence::Persistence,
+    submitting: bool,
+    sealing: Option<u64>,
+    closing: bool,
+    retry_authorized: std::collections::HashSet<u64>,
+    session: Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
     config: Option<Settings>,
     prefs: Saved,
     prefs_path: Option<PathBuf>,
@@ -343,11 +351,22 @@ impl Model {
         self.verified = Some((settings, timestamp()));
         self.request_check();
     }
+    fn allow_change(&self) -> Result<()> {
+        if self.closing || self.confirming || self.submitting {
+            return Err(Fault::Busy);
+        }
+        self.persistence.allow_edit()
+    }
     fn insert(&mut self, files: Vec<nexus_engine::PackageRef>) -> Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        self.allow_change()?;
         let count = files.len();
         let added = self.queue.append(files)?;
         self.counts.duplicates += count - added;
         if added != 0 {
+            self.persistence.changed(&self.queue)?;
             self.request_check();
             self.record("Added", None);
         }
@@ -381,6 +400,8 @@ impl Model {
 
 #[derive(Serialize)]
 struct View {
+    storage: persistence::Storage,
+    sealing: bool,
     inventory: inventory::Snapshot,
     remembered: bool,
     discovery_progress: Option<(nexus_engine::discovery::Stage, usize, usize)>,
@@ -421,6 +442,8 @@ fn snapshot(
     }
     let q = &s.queue;
     let view = View {
+        storage: s.persistence.status(),
+        sealing: s.sealing.is_some(),
         remembered: s.prefs.remembered(),
         detection: s.detection.clone(),
         inventory: s.inventory.snapshot(inventory_revision),
@@ -570,6 +593,7 @@ fn select(shared: Shared, input: Input) -> Result<()> {
     let (folder, recursive) = {
         let mut s = shared.lock().unwrap();
         s.dragging = false;
+        s.allow_change()?;
         if s.scan.is_some() || !s.results.is_empty() {
             return Err(Fault::Busy);
         }
@@ -679,19 +703,39 @@ fn include(state: State<Shared>, id: u64, indices: Vec<usize>) -> Result<()> {
 #[tauri::command]
 fn edit(state: State<Shared>, op: Edit) -> Result<()> {
     let mut s = state.lock().unwrap();
-    let previous = s.queue.blocked;
-    s.queue.edit(op)?;
-    if previous.is_some() && s.queue.blocked.is_none() {
-        s.report = None;
+    s.edit_queue(op)
+}
+
+impl Model {
+    fn edit_queue(&mut self, op: Edit) -> Result<()> {
+        self.allow_change()?;
+        let before: Vec<_> = self.queue.states().collect();
+        let previous = self.queue.blocked;
+        let retry = if let Edit::Retry(id) = &op {
+            Some(*id)
+        } else {
+            None
+        };
+        self.queue.edit(op)?;
+        if previous.is_some() && self.queue.blocked.is_none() {
+            self.report = None;
+        }
+        if !self.queue.paused && self.queue.active.is_none() {
+            self.config = None;
+        }
+        if self.queue.is_empty() {
+            self.report = None;
+        }
+        if self.queue.states().ne(before) {
+            let ids: std::collections::HashSet<_> = self.queue.states().map(|(id, _)| id).collect();
+            self.persistence.attempts.retain(|id, _| ids.contains(id));
+            self.retry_authorized.extend(retry);
+            self.retry_authorized.retain(|id| ids.contains(id));
+            self.persistence.changed(&self.queue)?;
+            self.record("QueueUpdated", None);
+        }
+        Ok(())
     }
-    if !s.queue.paused && s.queue.active.is_none() {
-        s.config = None;
-    }
-    if s.queue.is_empty() {
-        s.report = None;
-    }
-    s.record("QueueUpdated", None);
-    Ok(())
 }
 
 #[tauri::command]
@@ -703,102 +747,19 @@ async fn start(
 ) -> Result<()> {
     inventory::yield_to_user(&state).await;
     let shared = state.inner().clone();
-    let (sender, cancel) = oneshot::channel();
-    let (receiver, file) = {
+    let (stop, close) = oneshot::channel();
+    let (finished, done) = oneshot::channel();
+    let job = {
         let mut s = shared.lock().unwrap();
-        if s.testing || s.confirming {
-            return Err(Fault::Busy);
-        }
-        let config = if confirm {
-            s.config.clone().ok_or(Fault::Busy)?
-        } else {
-            settings
-        };
-        let receiver = config.receiver(s.protocol.clone())?;
-        let file = s.queue.begin(revision, confirm)?;
-        // A manual continuation belongs to the same session, including its pending refresh.
-        if !confirm {
-            s.inventory.invalidate();
-        }
-        if !s
-            .verified
-            .as_ref()
-            .is_some_and(|(v, _)| v.same_receiver(&config))
-        {
-            s.detection = None;
-        }
-        s.config = Some(config);
-        s.cancel = Some(sender);
-        s.report = None;
-        s.record("Revalidating", None);
-        (receiver, file)
+        // Validate receiver configuration before recording an attempt.
+        settings.receiver(None)?;
+        let job = s.begin(settings, revision, confirm)?;
+        s.session = Some((stop, done));
+        job
     };
     tauri::async_runtime::spawn(async move {
-        let mut job = (receiver, file, cancel);
-        let mut expected_revision = revision + 1;
-        loop {
-            let (receiver, file, cancel) = job;
-            let opened = tokio::task::spawn_blocking(move || file.reopen())
-                .await
-                .unwrap_or(Err(Fault::Internal));
-            match opened {
-                Err(fault) => shared.lock().unwrap().publish(Report {
-                    stage: Stage::Failed,
-                    fault: Some(fault),
-                    ..Report::default()
-                }),
-                Ok(package) => {
-                    let mut terminal = None;
-                    run(receiver, package, cancel, |r| {
-                        if matches!(
-                            r.stage,
-                            Stage::ReportedComplete | Stage::Stopped | Stage::Failed
-                        ) {
-                            terminal = Some(r);
-                        } else {
-                            shared.lock().unwrap().publish(r)
-                        }
-                    })
-                    .await;
-                    let Some(report) = terminal else { return };
-                    let mut s = shared.lock().unwrap();
-                    let unchanged = s.queue.revision == expected_revision && !s.confirming;
-                    let notify = s.config.as_ref().is_some_and(|c| c.notify);
-                    s.publish(report);
-                    if unchanged && s.queue.can_advance(report) {
-                        let Some(config) = s.config.as_ref().filter(|c| c.automatic) else {
-                            return;
-                        };
-                        let Ok(next) = config.receiver(s.protocol.clone()) else {
-                            s.record("ConnectionFailed", Some(Fault::Interface));
-                            return;
-                        };
-                        let revision = s.queue.revision;
-                        let Ok(reference) = s.queue.begin(revision, true) else {
-                            return;
-                        };
-                        let (sender, rx) = oneshot::channel();
-                        s.cancel = Some(sender);
-                        s.report = None;
-                        s.record("Revalidating", None);
-                        expected_revision = s.queue.revision;
-                        job = (next, reference, rx);
-                        continue;
-                    }
-                    let stats = s.queue.summary();
-                    if notify
-                        && report.stage == Stage::ReportedComplete
-                        && stats.total == stats.completed
-                    {
-                        drop(s);
-                        tauri::async_runtime::spawn_blocking(move || {
-                            rfd::MessageDialog::new().set_title("PKG Nexus").set_description(format!("Queue finished. {} transfers reported complete, {} skipped. Verify installation on the console.",stats.completed,stats.skipped)).show();
-                        });
-                    }
-                }
-            }
-            break;
-        }
+        execution::drive(shared, job, close, execution::transfer).await;
+        let _ = finished.send(());
     });
     Ok(())
 }
@@ -813,27 +774,62 @@ fn stop_after(state: State<Shared>) {
 }
 #[tauri::command]
 fn cancel(state: State<Shared>, id: u64) {
-    let mut s = state.lock().unwrap();
-    if s.queue.active != Some(id) {
-        return;
+    state.lock().unwrap().cancel_transfer(id);
+}
+
+impl Model {
+    fn cancel_transfer(&mut self, id: u64) {
+        // A click from the previous snapshot may arrive during terminal sync.
+        // Honor it for that row without stopping an unrelated later transfer.
+        if self.queue.active != Some(id) && self.sealing != Some(id) {
+            return;
+        }
+        self.queue.stop_after();
+        if self.queue.active.is_none() {
+            self.config = None;
+        }
+        if let Some(tx) = self.cancel.take() {
+            let _ = tx.send(());
+        }
     }
-    s.queue.stop_after();
-    if let Some(tx) = s.cancel.take() {
-        let _ = tx.send(());
+}
+
+async fn shutdown(shared: &Shared) -> bool {
+    let session = {
+        let mut s = shared.lock().unwrap();
+        s.closing = true;
+        s.inventory.invalidate();
+        if let Some(scan) = &s.scan {
+            scan.store(true, Ordering::Release);
+        }
+        if s.prefs_path.is_some() {
+            s.save();
+        }
+        s.session.take()
+    };
+    let mut finished = true;
+    if let Some((stop, done)) = session {
+        let _ = stop.send(());
+        finished = done.await.is_ok();
     }
+    let worker = std::mem::take(&mut shared.lock().unwrap().persistence);
+    tokio::task::spawn_blocking(move || worker.shutdown())
+        .await
+        .unwrap_or(false)
+        && finished
 }
 
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            let log = app.path().app_local_data_dir().ok().and_then(|dir| {
-                fs::create_dir_all(&dir).ok()?;
-                Some(dir.join("diagnostic.log"))
-            });
+            let dir=app.path().app_local_data_dir().ok();
+            let (persistence,queue)=dir.as_deref().map(persistence::Persistence::start).unwrap_or_default();
+            // Only use paths beneath the validated, pinned application directory.
+            let log=dir.filter(|_|persistence.status()==persistence::Storage::Ready).map(|d|d.join("diagnostic.log"));
             let prefs_path=log.as_ref().map(|p|p.with_file_name("settings.json"));
             let prefs=prefs_path.as_deref().and_then(Saved::load).unwrap_or_default();
             let mut s = Model {
-                prefs_path,prefs,
+                prefs_path,prefs,persistence,queue,
                 protocol: log
                     .as_ref()
                     .and_then(|path| ProtocolLog::new(path.with_file_name("protocol.log"))),
@@ -859,20 +855,32 @@ fn main() {
                 let shared=window.state::<Shared>().inner().clone();
                 let mut s=shared.lock().unwrap();
                 s.cancel_discovery();
-                if s.queue.active.is_some()||s.queue.paused||s.confirming{
-                    api.prevent_close();
-                    if s.confirming{return;}
-                    s.confirming=true;
-                    drop(s);
-                    let window=window.clone();
-                    tauri::async_runtime::spawn_blocking(move||{
-                        let answer=rfd::MessageDialog::new().set_parent(&window).set_title("Close PKG Nexus?")
-                            .set_description("Closing stops package sharing and may interrupt the console’s download. The queue will be lost. Close anyway?")
-                            .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show();
-                        if answer==rfd::MessageDialogResult::Yes{shared.lock().unwrap().save();let _=window.destroy();}
-                        shared.lock().unwrap().confirming=false;
-                    });
-                } else {s.inventory.invalidate();s.save();}
+                api.prevent_close();
+                if s.confirming||s.closing{return;}
+                s.confirming=true;
+                let warn=s.queue.active.is_some() || !s.queue.is_empty();
+                drop(s);
+                let window=window.clone();
+                tauri::async_runtime::spawn(async move {
+                    if warn{
+                        let parent=window.clone();
+                        let yes=tauri::async_runtime::spawn_blocking(move||{
+                            rfd::MessageDialog::new().set_parent(&parent).set_title("Close PKG Nexus?")
+                            .set_description("Closing stops sharing and may interrupt a console download. Saved queues cannot be restored in this build. A nonempty queue will block new transfers on restart. Close anyway?")
+                            .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes
+                        }).await.unwrap_or(false);
+                        if !yes {shared.lock().unwrap().confirming=false;return;}
+                    }
+                    if !shutdown(&shared).await {
+                        let parent=window.clone();
+                        let _=tauri::async_runtime::spawn_blocking(move||{
+                            rfd::MessageDialog::new().set_parent(&parent).set_title("Queue save unconfirmed")
+                                .set_description("Recent changes may be missing. Preserve the queue files and check console Downloads before retrying.")
+                                .set_level(rfd::MessageLevel::Error).show()
+                        }).await;
+                    }
+                    let _=window.destroy();
+                });
             }
             if let WindowEvent::DragDrop(drag) = event {
                 let state = window.state::<Shared>();

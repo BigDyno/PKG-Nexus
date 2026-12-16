@@ -53,6 +53,7 @@ impl From<io::Error> for Error {
 
 pub struct Store {
     _lock: File,
+    _ancestors: Vec<File>,
     dir: PathBuf,
     observed: u64,
 }
@@ -113,14 +114,33 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 impl Store {
+    /// Only the Tauri per-user directory is a production storage root.
+    /// Pin its existing parent before creating the leaf, then overlap pins.
+    pub fn application(dir: &Path) -> io::Result<Self> {
+        if dir.file_name() != Some(std::ffi::OsStr::new("local.pkgnexus.desktop")) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let parent = dir.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let _pins = nexus_engine::pin_local_directory(parent)
+            .map_err(|_| io::ErrorKind::PermissionDenied)?;
+        match std::fs::create_dir(dir) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+            result => result?,
+        }
+        Self::open(dir)
+    }
+
     pub fn open(dir: &Path) -> io::Result<Self> {
         if !dir.is_absolute() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let ancestors =
+            nexus_engine::pin_local_directory(dir).map_err(|_| io::ErrorKind::PermissionDenied)?;
         let lock = open_local(&dir.join("queue.lock"), true)?;
         lock.try_lock().map_err(io::Error::from)?;
         Ok(Self {
             _lock: lock,
+            _ancestors: ancestors,
             dir: dir.to_owned(),
             observed: 0,
         })

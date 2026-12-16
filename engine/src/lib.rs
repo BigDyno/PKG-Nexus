@@ -8,7 +8,7 @@ mod rpi;
 pub mod scan;
 mod server;
 mod transfer;
-pub use package::{Metadata, Package, PackageRef, check_path};
+pub use package::{Metadata, Package, PackageRef, check_path, pin_local_directory};
 pub use rpi::{Capabilities, Detection, Lookup, Profile, Receiver, ReceiverLog, RpiCode, Support};
 pub use transfer::{Report, Stage, run};
 
@@ -33,6 +33,7 @@ pub enum Fault {
     Limit,
     DrainTimeout,
     Settings,
+    QueueStorage,
     Bind,
     Network,
     Timeout,

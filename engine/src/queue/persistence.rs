@@ -13,7 +13,7 @@ use std::{
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 const VERSION: u32 = 1;
 // Row IDs cross the existing numeric JavaScript boundary. Other u64s stay in Rust.
-const MAX_ID: u64 = (1 << 53) - 1;
+pub(super) const MAX_ID: u64 = (1 << 53) - 1;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invalid {
