@@ -52,9 +52,8 @@ impl Model {
         }
         let id = self.queue.next_pending().ok_or(Fault::NoPackage)?;
         let previous = self.persistence.attempts.get(&id);
-        // An explicit Retry moves its row to the front and requires a fresh Start.
-        // Continue and automatic advancement may never reuse a historical attempt.
-        if previous.is_some() && (confirm || !self.retry_authorized.contains(&id)) {
+        // Retry permission exists only after an explicit operator decision.
+        if previous.is_some() && !self.retry_authorized.contains(&id) {
             return Err(Fault::Busy);
         }
         let attempt = Attempt {
@@ -292,6 +291,10 @@ pub(super) async fn drive<F, Fut>(
             && config.automatic
             && s.prefs.settings.automatic
             && s.destination_current(&config)
+            && !s
+                .queue
+                .next_pending()
+                .is_some_and(|id| s.retry_authorized.contains(&id))
             && s.queue.can_advance(report)
         {
             let Ok(next) = s.begin(config, terminal_revision, true) else {

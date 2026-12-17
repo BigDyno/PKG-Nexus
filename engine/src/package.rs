@@ -142,6 +142,17 @@ impl Package {
     }
 }
 
+/// Diagnose only an already authorized source. Never follow an ancestor link.
+pub fn missing_source(path: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let Ok(_pins) = guard_dirs(parent) else {
+        return false;
+    };
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
 // Lexical only. Also usable for checking stored folder preferences without I/O.
 pub fn check_path(path: &Path) -> Result<()> {
     if !path.is_absolute() || path.as_os_str().len() > 8192 || path.components().count() > 96 {

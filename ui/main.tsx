@@ -42,6 +42,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import { Recovery } from "./recovery";
 import {
   type Fault,
   activitySummary,
@@ -111,6 +112,7 @@ type Meta = {
   content_id: string;
 };
 type Row = {
+  historical: boolean;
   id: number;
   meta: Meta;
   status: string;
@@ -120,6 +122,7 @@ type Row = {
 };
 type Preview = [string, Fault | null, Meta | null];
 type View = {
+  restored: boolean;
   storage: "Ready" | "Saving" | "Review" | "Unavailable" | "Uncertain";
   sealing: boolean;
   inventory: Inventory;
@@ -131,6 +134,7 @@ type View = {
     total: number;
     completed: number;
     skipped: number;
+    verified: number;
     bytes: number;
     percent: number;
     remaining: number;
@@ -279,6 +283,8 @@ function Icon({ name }: { name: keyof typeof icons }) {
 
 const status: Record<string, string> = {
   Pending: "Queued",
+  RetryPending: "Retry · confirm",
+  UserVerified: "Verified by you",
   Transferring: "Transferring",
   ReportedComplete: "Transfer reported complete",
   Failed: "Failed",
@@ -408,7 +414,8 @@ function PackagePopup({
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    if (popup.details)
+    if (popup.details && row.historical) locate("Historical record");
+    else if (popup.details)
       void invoke<string>("package_folder", { id, open: false }).then(
         locate,
         () => locate("Unavailable"),
@@ -421,7 +428,7 @@ function PackagePopup({
         "px";
     }
     return () => el.close();
-  }, [id, popup]);
+  }, [id, popup, row.historical]);
   function copy(text: string) {
     void copyField(text, (t) => navigator.clipboard.writeText(t)).then(notify);
     close();
@@ -476,7 +483,11 @@ function PackagePopup({
               "Content ID": meta.content_id,
               Version: art?.version,
               Size: bytes(meta.size),
-              Validation: invalid ? "Recheck failed" : "Passed at intake",
+              Validation: row.historical
+                ? "Historical record"
+                : invalid
+                  ? "Recheck failed"
+                  : "Passed at intake",
               Transfer: status[state],
               "Console check": indicator.label + " · " + indicator.hint,
               ...(checked && indicator.label !== "Not checked"
@@ -506,7 +517,9 @@ function PackagePopup({
             ))}
           </dl>
           <div className="line">
-            <button onClick={open}>Open containing folder</button>
+            <button disabled={row.historical} onClick={open}>
+              Open containing folder
+            </button>
             <span className="spacer" />
             <button className="primary" onClick={close}>
               Close
@@ -515,7 +528,9 @@ function PackagePopup({
         </>
       ) : (
         <>
-          <button onClick={open}>Open containing folder</button>
+          <button disabled={row.historical} onClick={open}>
+            Open containing folder
+          </button>
           <button onClick={() => copy(meta.name)}>Copy filename</button>
           {tid && <button onClick={() => copy(tid)}>Copy title ID</button>}
           <button onClick={details}>View package details</button>
@@ -604,7 +619,16 @@ const List = memo(function List({
         <span>Status</span>
         <span>Order</span>
       </div>
-      {rows.map(({ id, meta, status: s, percent, fault, elapsed_ms }, i) => {
+      {rows.map((row, i) => {
+        const {
+          id,
+          meta,
+          status: s,
+          percent,
+          fault,
+          elapsed_ms,
+          historical,
+        } = row;
         const fixed = id === active;
         const indication = indicators.get(id)!;
         const invalid =
@@ -648,11 +672,26 @@ const List = memo(function List({
               checked={!fixed && selected.has(id)}
               onChange={() => setSelected(toggle(selected, id))}
             />
-            <PackageLabel id={id} name={meta.name} content={meta.content_id} />
+            {historical ? (
+              <div className="file">
+                <strong>{meta.name}</strong>
+                <small>{meta.content_id}</small>
+              </div>
+            ) : (
+              <PackageLabel
+                id={id}
+                name={meta.name}
+                content={meta.content_id}
+              />
+            )}
             <div>
               {bytes(meta.size)}
               <small className={invalid ? "bad" : "ok"}>
-                {invalid ? "Recheck failed" : "✓ Valid"}
+                {historical
+                  ? "History"
+                  : invalid
+                    ? "Recheck failed"
+                    : "✓ Valid"}
               </small>
             </div>
             <div
@@ -672,7 +711,7 @@ const List = memo(function List({
                 <i />
                 {s === "ReportedComplete" ? "Transferred" : status[s]}
               </span>{" "}
-              {fixed ? (
+              {historical ? null : fixed ? (
                 <ActiveProgress name={meta.name} />
               ) : (
                 <>· {Math.floor(percent)}%</>
@@ -683,7 +722,7 @@ const List = memo(function List({
                   {duration(Math.round(elapsed_ms / 1000))}
                 </small>
               )}
-              {!fixed && (
+              {!fixed && !historical && (
                 <progress aria-label={meta.name} value={percent} max="100" />
               )}
               <small
@@ -907,14 +946,13 @@ function App() {
   const scanId = useRef(-1);
   const active = view?.active ?? null;
   const storageError =
-    view?.storage === "Review"
-      ? "Saved queue needs review. This build cannot restore it. Preserve the queue files. Transfers are blocked."
-      : view?.storage === "Unavailable"
-        ? "Queue storage unavailable. Close other Nexus instances and check local app data permissions, then restart."
-        : view?.storage === "Uncertain"
-          ? "Queue save unconfirmed. New transfers blocked. Preserve the queue files and check console Downloads."
-          : "";
-  const queueLocked = !!storageError || !!view?.sealing;
+    view?.storage === "Unavailable"
+      ? "Queue storage unavailable. Close other Nexus instances and check local app data permissions, then restart."
+      : view?.storage === "Uncertain"
+        ? "Queue save unconfirmed. New transfers blocked. Preserve the queue files and check console Downloads."
+        : "";
+  const queueLocked =
+    !!storageError || !!view?.sealing || view?.storage === "Review";
   const r = view?.report,
     p = r?.progress,
     c = view?.counts;
@@ -1164,6 +1202,9 @@ function App() {
           ? "Disconnected"
           : "Untested";
   const stats = view?.summary;
+  const hasPending = rows.some(
+    (x) => x.status === "Pending" || x.status === "RetryPending",
+  );
   const complete =
     !!stats && stats.completed > 0 && stats.completed === stats.total;
   const summary = !active && stats && stats.completed > 0 ? stats : null;
@@ -1592,6 +1633,9 @@ function App() {
         </div>
         {expanded && connectionFields}
       </section>
+      {view?.storage === "Review" && (
+        <Recovery format={bytes} refresh={update} />
+      )}
       {storageError ? (
         <div role="alert">{storageError}</div>
       ) : (
@@ -1610,6 +1654,11 @@ function App() {
             Package queue
           </h2>
           {view?.storage === "Saving" && <small role="status">Saving…</small>}
+          {view?.storage === "Ready" && rows.length > 0 && (
+            <small className="ok">
+              {view.restored ? "Restored · saved" : "Saved"}
+            </small>
+          )}
           <span className="count" title="Visible / total packages">
             {visible.length}/{rows.length}
           </span>
@@ -1643,6 +1692,9 @@ function App() {
                 : ""}
               {stats.completed}/{stats.total} complete
               {stats.skipped ? " · " + stats.skipped + " skipped" : ""}
+              {stats.verified
+                ? " · " + stats.verified + " verified by you"
+                : ""}
             </b>
             <progress
               aria-label="Overall transfer progress"
@@ -1704,6 +1756,15 @@ function App() {
               edit={edit.current}
             />
           </LivePercent.Provider>
+        ) : view?.storage === "Review" ? (
+          <div className="drop">
+            <Parcel />
+            <b>Saved queue awaiting review</b>
+            <small>
+              Review the saved packages before adding files or starting a
+              transfer.
+            </small>
+          </div>
         ) : (
           <div className="drop">
             <Parcel />
@@ -1748,7 +1809,12 @@ function App() {
             <button
               title="Clear completed packages from the full queue"
               disabled={
-                filtered || !rows.some((x) => x.status === "ReportedComplete")
+                filtered ||
+                !rows.some(
+                  (x) =>
+                    x.status === "ReportedComplete" ||
+                    x.status === "UserVerified",
+                )
               }
               onClick={() => act("ClearCompleted")}
             >
@@ -1806,10 +1872,14 @@ function App() {
                     : view?.paused
                       ? stateName
                       : !rows.length
-                        ? "Waiting for packages"
-                        : !ready
-                          ? "Configure the console to start"
-                          : "Ready to transfer"}
+                        ? view?.storage === "Review"
+                          ? "Review saved queue"
+                          : "Waiting for packages"
+                        : !hasPending
+                          ? "No pending transfers"
+                          : !ready
+                            ? "Configure the console to start"
+                            : "Ready to transfer"}
             </strong>
           </div>
           {active ? (
@@ -1859,12 +1929,7 @@ function App() {
           ) : (
             <button
               className="primary"
-              disabled={
-                locked ||
-                queueLocked ||
-                !ready ||
-                !rows.some((x) => x.status === "Pending")
-              }
+              disabled={locked || queueLocked || !ready || !hasPending}
               onClick={() => start(false)}
             >
               <Icon name="send" />

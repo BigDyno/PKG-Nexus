@@ -19,6 +19,7 @@ pub enum Evidence {
 pub struct Review {
     pub primary: Evidence,
     pub backup: Evidence,
+    counters: (u64, u64),
 }
 
 impl Review {
@@ -29,7 +30,9 @@ impl Review {
         match (&self.primary, &self.backup) {
             (Missing, Missing) => Ok(0),
             (Historical(p), Missing) => Ok(p.generation()),
-            (Historical(p), Historical(b)) if b.generation() < p.generation() || p == b => {
+            (Historical(p), Historical(b))
+                if (b.generation() < p.generation() && b.last_id() <= p.last_id()) || p == b =>
+            {
                 Ok(p.generation())
             }
             _ => Err(Error::NeedsReview),
@@ -85,20 +88,68 @@ fn open_local(path: &Path, lock: bool) -> io::Result<File> {
     Ok(file)
 }
 
-fn read(path: &Path) -> io::Result<Evidence> {
+fn raw(path: &Path) -> io::Result<Option<Vec<u8>>> {
     let file = match open_local(path, false) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Evidence::Missing),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
-    if file.metadata()?.len() > MAX_BYTES as u64 {
-        return Ok(Evidence::Invalid(Invalid::Size));
-    }
     let mut bytes = Vec::new();
     file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
-    Ok(match Snapshot::decode(&bytes) {
-        Ok(snapshot) => Evidence::Historical(snapshot),
-        Err(error) => Evidence::Invalid(error),
-    })
+    Ok(Some(bytes))
+}
+
+fn evidence(bytes: Option<&[u8]>) -> Evidence {
+    match bytes.map(Snapshot::decode) {
+        None => Evidence::Missing,
+        Some(Ok(s)) => Evidence::Historical(s),
+        Some(Err(e)) => Evidence::Invalid(e),
+    }
+}
+
+/// Kept on the owning worker. Byte equality distinguishes two corrupt files
+/// that would otherwise have identical error codes.
+#[derive(PartialEq)]
+pub struct Originals([Option<Vec<u8>>; 2]);
+
+impl Originals {
+    pub fn review(&self) -> Review {
+        let mut counters = (0u64, 0u64);
+        let mut inspect = |bytes: Option<&[u8]>| {
+            let slot = evidence(bytes);
+            if matches!(slot, Evidence::Invalid(_))
+                && let Some((generation, serial)) = bytes.and_then(Snapshot::recovery_limits)
+            {
+                counters.0 = counters.0.max(generation);
+                counters.1 = counters.1.max(serial);
+            }
+            slot
+        };
+        Review {
+            primary: inspect(self.0[0].as_deref()),
+            backup: inspect(self.0[1].as_deref()),
+            counters,
+        }
+    }
+}
+
+impl Review {
+    pub fn limits(&self) -> (u64, u64) {
+        let mut max = self.counters;
+        for slot in [&self.primary, &self.backup] {
+            if let Evidence::Historical(s) = slot {
+                max.0 = max.0.max(s.generation());
+                max.1 = max.1.max(s.last_id());
+            }
+        }
+        max
+    }
+
+    pub fn protected(&self) -> bool {
+        self.limits().0 == u64::MAX
+            || [&self.primary, &self.backup]
+                .iter()
+                .any(|s| matches!(s, Evidence::Invalid(Invalid::Version(_) | Invalid::Size)))
+    }
 }
 
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -148,10 +199,74 @@ impl Store {
 
     /// Inspect the slots independently. Never silently promote a backup.
     pub fn inspect(&self) -> io::Result<Review> {
-        Ok(Review {
-            primary: read(&self.dir.join("queue.json"))?,
-            backup: read(&self.dir.join("queue.json.bak"))?,
-        })
+        Ok(self.originals()?.review())
+    }
+
+    pub fn originals(&self) -> io::Result<Originals> {
+        Ok(Originals([
+            raw(&self.dir.join("queue.json"))?,
+            raw(&self.dir.join("queue.json.bak"))?,
+        ]))
+    }
+
+    /// Only for an explicit, reviewed decision under the existing lock.
+    pub fn resolve(
+        &mut self,
+        old: &Originals,
+        next: &Snapshot,
+        archive: bool,
+    ) -> Result<(), Error> {
+        self.resolve_with(old, next, archive, replace)
+    }
+
+    fn resolve_with(
+        &mut self,
+        old: &Originals,
+        next: &Snapshot,
+        archive: bool,
+        mut write: impl FnMut(&Path, &[u8]) -> io::Result<()>,
+    ) -> Result<(), Error> {
+        let review = old.review();
+        let (generation, last_id) = review.limits();
+        if review.protected()
+            || next.generation() <= generation.max(self.observed)
+            || next.last_id() < last_id
+            || self.originals()? != *old
+        {
+            return Err(Error::NeedsReview);
+        }
+        if !archive && review.committed_generation().is_ok() {
+            return self.save(next);
+        }
+        let bytes = next.encode().map_err(Error::Invalid)?;
+        let names = ["queue.json", "queue.json.bak"];
+        // Keep the archive even if a later write or sync fails.
+        let dir = tempfile::Builder::new()
+            .prefix("queue-history-")
+            .tempdir_in(&self.dir)?
+            .keep();
+        let _pins = nexus_engine::pin_local_directory(&dir).map_err(|_| Error::NeedsReview)?;
+        for (name, slot) in names.iter().zip(&old.0) {
+            if let Some(data) = slot {
+                replace(&dir.join(name), data)?;
+                if raw(&dir.join(name))?.as_ref() != Some(data) {
+                    return Err(Error::NeedsReview);
+                }
+            }
+        }
+        if self.originals()? != *old {
+            return Err(Error::NeedsReview);
+        }
+        // A newer backup paired with the old primary is a blocking conflict.
+        write(&self.dir.join(names[1]), &bytes)?;
+        if raw(&self.dir.join(names[0]))? != old.0[0]
+            || raw(&self.dir.join(names[1]))?.as_ref() != Some(&bytes)
+        {
+            return Err(Error::NeedsReview);
+        }
+        write(&self.dir.join(names[0]), &bytes)?;
+        self.observed = next.generation();
+        Ok(())
     }
 
     pub fn save(&mut self, next: &Snapshot) -> Result<(), Error> {

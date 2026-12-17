@@ -307,10 +307,13 @@ async fn exclusivity_and_nonempty_history_never_grant_a_new_queue() {
     assert_eq!(restarted.status(), Storage::Review);
     assert_eq!(restarted.changed(&q), Err(Fault::QueueStorage));
     assert_eq!(old, fs::read(path.join("queue.json")).unwrap());
+    assert!(restarted.shutdown());
     fs::write(path.join("queue.json.bak"), &old).unwrap();
     for damaged in [b"{".as_slice(), br#"{"schema_version":2}"#] {
         fs::write(path.join("queue.json"), damaged).unwrap();
-        assert_eq!(Persistence::start(&path).0.status(), Storage::Review);
+        let (review, _) = Persistence::start(&path);
+        assert_eq!(review.status(), Storage::Review);
+        assert!(review.shutdown());
         assert_eq!(fs::read(path.join("queue.json")).unwrap(), damaged);
         assert_eq!(old, fs::read(path.join("queue.json.bak")).unwrap());
     }
@@ -527,4 +530,17 @@ async fn representative_checkpoint_cost() {
         assert!(p.shutdown());
         println!("rows={count} bytes={bytes} enqueue_us={copy_us:?} total_us={durable_us:?}");
     }
+}
+
+#[tokio::test]
+async fn automatic_advancement_stops_before_a_reviewed_retry() {
+    let (_d, s) = fixture(true, save);
+    s.lock().unwrap().retry_authorized.insert(2);
+    let mock = Mock::default();
+    mock.start(&s, false).await.unwrap();
+    assert_eq!(mock.count(), 1);
+    assert!(s.lock().unwrap().queue.paused);
+    mock.start(&s, true).await.unwrap();
+    assert_eq!(mock.count(), 2);
+    assert!(shutdown(&s).await);
 }

@@ -10,6 +10,7 @@ mod execution;
 mod inventory;
 mod persistence;
 mod receiver_logs;
+mod recovery;
 mod settings;
 use serde::{Deserialize, Serialize};
 use settings::Saved;
@@ -75,6 +76,8 @@ struct Model {
     submitting: bool,
     sealing: Option<u64>,
     closing: bool,
+    recovering: bool,
+    restored: bool,
     retry_authorized: std::collections::HashSet<u64>,
     session: Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
     config: Option<Settings>,
@@ -400,6 +403,7 @@ impl Model {
 
 #[derive(Serialize)]
 struct View {
+    restored: bool,
     storage: persistence::Storage,
     sealing: bool,
     inventory: inventory::Snapshot,
@@ -442,6 +446,7 @@ fn snapshot(
     }
     let q = &s.queue;
     let view = View {
+        restored: s.restored,
         storage: s.persistence.status(),
         sealing: s.sealing.is_some(),
         remembered: s.prefs.remembered(),
@@ -725,6 +730,7 @@ impl Model {
         }
         if self.queue.is_empty() {
             self.report = None;
+            self.restored = false;
         }
         if self.queue.states().ne(before) {
             let ids: std::collections::HashSet<_> = self.queue.states().map(|(id, _)| id).collect();
@@ -825,7 +831,7 @@ fn main() {
             let dir=app.path().app_local_data_dir().ok();
             let (persistence,queue)=dir.as_deref().map(persistence::Persistence::start).unwrap_or_default();
             // Only use paths beneath the validated, pinned application directory.
-            let log=dir.filter(|_|persistence.status()==persistence::Storage::Ready).map(|d|d.join("diagnostic.log"));
+            let log=dir.filter(|_|matches!(persistence.status(),persistence::Storage::Ready|persistence::Storage::Review)).map(|d|d.join("diagnostic.log"));
             let prefs_path=log.as_ref().map(|p|p.with_file_name("settings.json"));
             let prefs=prefs_path.as_deref().and_then(Saved::load).unwrap_or_default();
             let mut s = Model {
@@ -856,9 +862,9 @@ fn main() {
                 let mut s=shared.lock().unwrap();
                 s.cancel_discovery();
                 api.prevent_close();
-                if s.confirming||s.closing{return;}
+                if s.confirming||s.closing||s.recovering{return;}
                 s.confirming=true;
-                let warn=s.queue.active.is_some() || !s.queue.is_empty();
+                let warn=s.queue.active.is_some();
                 drop(s);
                 let window=window.clone();
                 tauri::async_runtime::spawn(async move {
@@ -866,7 +872,7 @@ fn main() {
                         let parent=window.clone();
                         let yes=tauri::async_runtime::spawn_blocking(move||{
                             rfd::MessageDialog::new().set_parent(&parent).set_title("Close PKG Nexus?")
-                            .set_description("Closing stops sharing and may interrupt a console download. Saved queues cannot be restored in this build. A nonempty queue will block new transfers on restart. Close anyway?")
+                            .set_description("Closing stops sharing and may interrupt the console download. Review the saved queue and check Downloads on the console before retrying. Close anyway?")
                             .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes
                         }).await.unwrap_or(false);
                         if !yes {shared.lock().unwrap().confirming=false;return;}
@@ -895,6 +901,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            recovery::review_queue, recovery::authorize_source, recovery::resolve_queue,
             snapshot,artwork,package_folder,show_logs,
             adapters,
             test_connection, discover_consoles, cancel_discovery,

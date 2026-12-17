@@ -7,8 +7,10 @@ pub mod persistence;
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Pending,
+    RetryPending,
     Transferring,
     ReportedComplete,
+    UserVerified,
     Failed,
     Cancelled,
     Uncertain,
@@ -16,6 +18,7 @@ pub enum Status {
 }
 #[derive(Clone, Serialize)]
 pub struct Row {
+    pub historical: bool,
     pub id: u64,
     pub meta: Metadata,
     pub status: Status,
@@ -26,7 +29,22 @@ pub struct Row {
 #[derive(Clone)]
 struct Item {
     row: Row,
-    file: PackageRef,
+    source: ItemSource,
+}
+
+#[derive(Clone)]
+enum ItemSource {
+    Authorized(std::sync::Arc<PackageRef>),
+    History(persistence::Source),
+}
+
+impl Item {
+    fn authorized(&self) -> Option<&PackageRef> {
+        match &self.source {
+            ItemSource::Authorized(file) => Some(file),
+            ItemSource::History(_) => None,
+        }
+    }
 }
 #[derive(Deserialize)]
 pub enum Edit {
@@ -60,7 +78,7 @@ impl Queue {
     pub fn next_pending(&self) -> Option<u64> {
         self.items
             .iter()
-            .find(|i| i.row.status == Status::Pending)
+            .find(|i| matches!(i.row.status, Status::Pending | Status::RetryPending))
             .map(|i| i.row.id)
     }
 
@@ -76,6 +94,10 @@ impl Queue {
         let mut done = 0.;
         for item in &self.items {
             let row = &item.row;
+            if row.status == Status::UserVerified {
+                stats.verified += 1;
+                continue;
+            }
             if row.status == Status::Skipped {
                 stats.skipped += 1;
                 continue;
@@ -88,7 +110,7 @@ impl Queue {
                     stats.completed += 1;
                     done += size;
                     stats.finished_bytes += size;
-                    stats.finished_ms += row.elapsed_ms;
+                    stats.finished_ms = stats.finished_ms.saturating_add(row.elapsed_ms);
                 }
                 Status::Transferring => done += size * row.percent / 100.,
                 _ => {}
@@ -109,13 +131,18 @@ impl Queue {
     }
     /// Resolve only an existing, user-authorized queue entry for optional display.
     pub fn preview_source(&self, id: u64) -> Option<PackageRef> {
-        Some(self.items.get(self.index(id).ok()?)?.file.clone())
+        self.items.get(self.index(id).ok()?)?.authorized().cloned()
     }
     pub fn rows(&self) -> Vec<Row> {
         self.items.iter().map(|i| i.row.clone()).collect()
     }
     pub fn append(&mut self, files: Vec<PackageRef>) -> Result<usize> {
-        let mut seen: HashSet<_> = self.items.iter().map(|i| i.file.key()).collect();
+        let mut seen: HashSet<_> = self
+            .items
+            .iter()
+            .filter_map(Item::authorized)
+            .map(PackageRef::key)
+            .collect();
         let files: Vec<_> = files.into_iter().filter(|f| seen.insert(f.key())).collect();
         if self.items.len() + files.len() > LIMIT
             || self.serial.saturating_add(files.len() as u64) > persistence::MAX_ID
@@ -127,6 +154,7 @@ impl Queue {
             self.serial += 1;
             self.items.push(Item {
                 row: Row {
+                    historical: false,
                     id: self.serial,
                     meta: file.metadata().clone(),
                     status: Status::Pending,
@@ -134,7 +162,7 @@ impl Queue {
                     elapsed_ms: 0,
                     fault: None,
                 },
-                file,
+                source: ItemSource::Authorized(file.into()),
             });
         }
         if added > 0 {
@@ -152,9 +180,12 @@ impl Queue {
         match op {
             Edit::Clear if self.active.is_some() => return Err(Fault::Busy),
             Edit::Clear => self.items.clear(),
-            Edit::ClearCompleted => self
-                .items
-                .retain(|i| i.row.status != Status::ReportedComplete),
+            Edit::ClearCompleted => self.items.retain(|i| {
+                !matches!(
+                    i.row.status,
+                    Status::ReportedComplete | Status::UserVerified
+                )
+            }),
             Edit::Remove(ids) => {
                 if self.active.is_some_and(|id| ids.contains(&id)) {
                     return Err(Fault::Busy);
@@ -199,7 +230,7 @@ impl Queue {
         Ok(())
     }
     fn pending(&self) -> bool {
-        self.items.iter().any(|i| i.row.status == Status::Pending)
+        self.next_pending().is_some()
     }
     // The revision ties an explicit Start or Continue to the order the user reviewed.
     pub fn begin(&mut self, revision: u64, confirm: bool) -> Result<PackageRef> {
@@ -212,14 +243,15 @@ impl Queue {
         let item = self
             .items
             .iter_mut()
-            .find(|i| i.row.status == Status::Pending)
+            .find(|i| matches!(i.row.status, Status::Pending | Status::RetryPending))
             .ok_or(Fault::NoPackage)?;
+        let file = item.authorized().cloned().ok_or(Fault::NoPackage)?;
         self.active = Some(item.row.id);
         self.paused = false;
         self.stopping = false;
         item.row.status = Status::Transferring;
         self.revision += 1;
-        Ok(item.file.clone())
+        Ok(file)
     }
     pub fn stop_after(&mut self) {
         self.stopping = self.active.is_some();
@@ -264,6 +296,7 @@ impl Queue {
 }
 #[derive(Default, Serialize)]
 pub struct Summary {
+    pub verified: usize,
     pub completed: usize,
     pub total: usize,
     pub skipped: usize,

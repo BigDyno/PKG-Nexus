@@ -259,3 +259,138 @@ fn removing_the_primary_during_ownership_blocks_writes() {
     fs::remove_file(d.path().join("queue.json")).unwrap();
     assert!(matches!(store.save(&snap(&q, 5)), Err(Error::NeedsReview)));
 }
+
+fn archive(dir: &Path) -> PathBuf {
+    fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("queue-history-")
+        })
+        .unwrap()
+        .path()
+}
+
+#[test]
+fn recovery_archives_damaged_slots_and_requires_exact_evidence() {
+    let (d, mut store, _) = setup();
+    let primary = d.path().join("queue.json");
+    let backup = d.path().join("queue.json.bak");
+    fs::write(&primary, b"{bad").unwrap();
+    fs::write(&backup, b"different").unwrap();
+    let old = store.originals().unwrap();
+    let next = snap(&Queue::default(), 1);
+    fs::write(&backup, b"modified").unwrap();
+    assert!(matches!(
+        store.resolve(&old, &next, true),
+        Err(Error::NeedsReview)
+    ));
+    assert_eq!(fs::read(&primary).unwrap(), b"{bad");
+    let current = store.originals().unwrap();
+    store.resolve(&current, &next, true).unwrap();
+    let history = archive(d.path());
+    assert_eq!(fs::read(history.join("queue.json")).unwrap(), b"{bad");
+    assert_eq!(
+        fs::read(history.join("queue.json.bak")).unwrap(),
+        b"modified"
+    );
+    assert_eq!(store.inspect().unwrap().committed_generation().unwrap(), 1);
+}
+
+#[test]
+fn recovery_cannot_discard_future_or_exhausted_storage() {
+    for slot in ["queue.json", "queue.json.bak"] {
+        let (d, mut store, q) = setup();
+        let file = d.path().join(slot);
+        for bytes in [
+            br#"{"schema_version":42,"future":true}"#.to_vec(),
+            snap(&q, u64::MAX).encode().unwrap(),
+        ] {
+            fs::write(&file, &bytes).unwrap();
+            let old = store.originals().unwrap();
+            assert!(old.review().protected());
+            assert!(
+                store
+                    .resolve(&old, &snap(&Queue::default(), 2), true)
+                    .is_err()
+            );
+            assert_eq!(fs::read(&file).unwrap(), bytes);
+        }
+    }
+}
+
+#[test]
+fn interrupted_repair_or_discard_keeps_originals_and_blocks_replay() {
+    for discard in [true, false] {
+        let (d, mut store, q) = setup();
+        let primary = d.path().join("queue.json");
+        let backup = d.path().join("queue.json.bak");
+        let prior = snap(&q, 7).encode().unwrap();
+        fs::write(&primary, &prior).unwrap();
+        fs::write(&backup, if discard { prior.as_slice() } else { b"broken" }).unwrap();
+        let old = store.originals().unwrap();
+        let next = if discard {
+            snap(&Queue::empty_after(1), 8)
+        } else {
+            snap(&q, 8)
+        };
+        let result = store.resolve_with(&old, &next, true, |path, bytes| {
+            if path == primary {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            replace(path, bytes)
+        });
+        assert!(matches!(result, Err(Error::Io(_))));
+        assert_eq!(
+            fs::read(archive(d.path()).join("queue.json")).unwrap(),
+            prior
+        );
+        assert_eq!(fs::read(&primary).unwrap(), prior);
+        drop(store);
+        let mut reopened = Store::open(d.path()).unwrap();
+        let conflict = reopened.originals().unwrap();
+        assert!(conflict.review().committed_generation().is_err());
+        assert!(reopened.save(&snap(&q, 9)).is_err());
+        assert!(
+            reopened
+                .resolve(&conflict, &snap(&Queue::default(), 9), true)
+                .is_err()
+        );
+        reopened
+            .resolve(&conflict, &snap(&Queue::empty_after(1), 9), true)
+            .unwrap();
+        assert_eq!(
+            reopened.inspect().unwrap().committed_generation().unwrap(),
+            9
+        );
+    }
+}
+
+#[test]
+fn damaged_records_can_only_raise_repair_counters() {
+    let (d, mut store, q) = setup();
+    store.save(&snap(&q, 4)).unwrap();
+    fs::write(
+        d.path().join("queue.json.bak"),
+        br#"{"schema_version":1,"generation":18,"last_id":53,"items":[{}]}"#,
+    )
+    .unwrap();
+    let old = store.originals().unwrap();
+    assert_eq!(old.review().limits(), (18, 53));
+    assert!(
+        store
+            .resolve(&old, &snap(&Queue::empty_after(53), 18), true)
+            .is_err()
+    );
+    assert!(
+        store
+            .resolve(&old, &snap(&Queue::empty_after(52), 19), true)
+            .is_err()
+    );
+    store
+        .resolve(&old, &snap(&Queue::empty_after(53), 19), true)
+        .unwrap();
+    assert_eq!(store.inspect().unwrap().limits(), (19, 53));
+}

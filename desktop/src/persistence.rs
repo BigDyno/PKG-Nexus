@@ -2,6 +2,7 @@
 //! Under Model's mutex we only copy immutable inputs, assign a generation
 //! and try_send. Execution barriers have their own generation-bound receipt.
 use super::*;
+use crate::recovery::Recovery;
 use nexus_engine::queue::persistence::{Attempt, Snapshot};
 use pkg_nexus::queue_store::{Evidence, Store};
 use std::{collections::BTreeMap, path::Path, sync::mpsc::SyncSender, thread::JoinHandle};
@@ -27,6 +28,7 @@ struct Health {
 }
 
 struct Write {
+    resolve: Option<bool>,
     generation: u64,
     queue: Queue,
     attempts: BTreeMap<u64, Attempt>,
@@ -52,28 +54,11 @@ struct Worker {
 
 #[derive(Default)]
 pub(super) struct Persistence {
+    pub(super) review: Option<Recovery>,
     worker: Option<Worker>,
     initial: Storage,
     generation: u64,
     pub(super) attempts: BTreeMap<u64, Attempt>,
-}
-
-fn baseline(store: &Store) -> std::result::Result<(u64, u64), Storage> {
-    let review = store.inspect().map_err(|_| Storage::Unavailable)?;
-    let generation = review.committed_generation().map_err(|_| Storage::Review)?;
-    let mut last_id = 0;
-    for slot in [review.primary, review.backup] {
-        if let Evidence::Historical(snapshot) = slot {
-            if !snapshot.items().is_empty() {
-                return Err(Storage::Review);
-            }
-            last_id = last_id.max(snapshot.last_id());
-        }
-    }
-    if generation == u64::MAX {
-        return Err(Storage::Review);
-    }
-    Ok((generation, last_id))
 }
 
 impl Persistence {
@@ -98,15 +83,30 @@ impl Persistence {
                 let Ok(mut store) = Store::application(&dir) else {
                     return;
                 };
-                let (mut current, last_id) = match baseline(&store) {
-                    Ok(info) => info,
-                    Err(reason) => {
-                        let _ = ready.send(Err(reason));
-                        return;
+                let mut originals = store.originals().ok();
+                let (mut current, last_id, initial, review) = if let Some(bytes) = &originals {
+                    let slots = bytes.review();
+                    let (generation, last) = slots.limits();
+                    let history = [&slots.primary, &slots.backup].iter().any(
+                        |slot| matches!(slot, Evidence::Historical(s) if !s.items().is_empty()),
+                    );
+                    if history || slots.protected() || slots.committed_generation().is_err() {
+                        (
+                            generation,
+                            last,
+                            Storage::Review,
+                            Some(Recovery::new(slots)),
+                        )
+                    } else {
+                        originals = None;
+                        (generation, last, Storage::Ready, None)
                     }
+                } else {
+                    // A read failure must not relinquish the acquired lock.
+                    (0, 0, Storage::Unavailable, None)
                 };
                 state.committed.store(current, Ordering::Release);
-                if ready.send(Ok((current, last_id))).is_err() {
+                if ready.send((current, last_id, initial, review)).is_err() {
                     return;
                 }
                 for job in rx {
@@ -122,7 +122,15 @@ impl Persistence {
                             job.attempts.get(&id).cloned()
                         })
                         .map_err(|_| ())?;
-                        let ack = save(&mut store, &snapshot)?;
+                        let ack = match (job.resolve, originals.as_ref()) {
+                            (Some(archive), Some(old)) => {
+                                store.resolve(old, &snapshot, archive).map_err(|_| ())?;
+                                originals = None;
+                                snapshot.generation()
+                            }
+                            (None, None) => save(&mut store, &snapshot)?,
+                            _ => return Err(()),
+                        };
                         if ack != job.generation {
                             return Err(());
                         }
@@ -147,25 +155,20 @@ impl Persistence {
         let Ok(thread) = thread else {
             return Default::default();
         };
-        match init.recv().unwrap_or(Err(Storage::Unavailable)) {
-            Ok((generation, last_id)) => (
+        match init.recv() {
+            Ok((generation, last_id, initial, review)) => (
                 Self {
                     worker: Some(Worker { tx, thread, health }),
                     generation,
-                    initial: Storage::Ready,
+                    initial,
+                    review,
                     ..Default::default()
                 },
                 Queue::empty_after(last_id),
             ),
-            Err(initial) => {
+            Err(_) => {
                 let _ = thread.join();
-                (
-                    Self {
-                        initial,
-                        ..Self::default()
-                    },
-                    Queue::default(),
-                )
+                Default::default()
             }
         }
     }
@@ -176,6 +179,8 @@ impl Persistence {
         };
         if w.health.failed.load(Ordering::Acquire) || w.thread.is_finished() {
             Storage::Uncertain
+        } else if self.initial != Storage::Ready {
+            self.initial
         } else if self.generation != w.health.committed.load(Ordering::Acquire) {
             Storage::Saving
         } else {
@@ -206,8 +211,20 @@ impl Persistence {
         Ok(())
     }
 
-    fn enqueue(&mut self, queue: &Queue, reply: Option<oneshot::Sender<u64>>) -> Result<u64> {
-        self.writable()?;
+    fn enqueue(
+        &mut self,
+        queue: &Queue,
+        reply: Option<oneshot::Sender<u64>>,
+        resolve: Option<bool>,
+        attempts: BTreeMap<u64, Attempt>,
+    ) -> Result<u64> {
+        if resolve.is_some() {
+            if self.status() != Storage::Review {
+                return Err(Fault::QueueStorage);
+            }
+        } else {
+            self.writable()?;
+        }
         let Some(generation) = self.generation.checked_add(1) else {
             self.fail();
             return Err(Fault::QueueStorage);
@@ -216,7 +233,8 @@ impl Persistence {
         let job = Write {
             generation,
             queue: queue.clone(),
-            attempts: self.attempts.clone(),
+            attempts,
+            resolve,
             reply,
         };
         if w.tx.try_send(job).is_err() {
@@ -228,12 +246,30 @@ impl Persistence {
     }
 
     pub(super) fn changed(&mut self, queue: &Queue) -> Result<()> {
-        self.enqueue(queue, None).map(|_| ())
+        self.enqueue(queue, None, None, self.attempts.clone())
+            .map(|_| ())
     }
 
     pub(super) fn barrier(&mut self, queue: &Queue) -> Result<Receipt> {
         let (tx, reply) = oneshot::channel();
-        let generation = self.enqueue(queue, Some(tx))?;
+        let generation = self.enqueue(queue, Some(tx), None, self.attempts.clone())?;
+        Ok(Receipt { generation, reply })
+    }
+
+    pub(super) fn recovered(&mut self, attempts: BTreeMap<u64, Attempt>) {
+        self.attempts = attempts;
+        self.review = None;
+        self.initial = Storage::Ready;
+    }
+
+    pub(super) fn resolve(
+        &mut self,
+        queue: &Queue,
+        attempts: &BTreeMap<u64, Attempt>,
+        archive: bool,
+    ) -> Result<Receipt> {
+        let (tx, reply) = oneshot::channel();
+        let generation = self.enqueue(queue, Some(tx), Some(archive), attempts.clone())?;
         Ok(Receipt { generation, reply })
     }
 

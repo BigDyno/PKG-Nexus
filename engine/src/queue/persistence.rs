@@ -1,4 +1,4 @@
-//! Inert historical records only. No conversion back to Queue or PackageRef.
+//! Decoding never constructs a Queue or a PackageRef.
 //! Storage and UI must treat all observations, including paths, as untrusted.
 use super::{Queue, Status};
 use crate::{Fault, Profile, check_path, scan::LIMIT};
@@ -90,7 +90,7 @@ pub struct Record {
     pub attempt: Option<Attempt>,
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
     // Encoded OS units avoid lossy Unicode conversions, including lone surrogates.
@@ -120,6 +120,28 @@ fn encode_path(path: &Path) -> String {
 }
 
 impl Source {
+    fn capture(file: &crate::PackageRef) -> Result<Self, Invalid> {
+        let epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(11_644_473_600);
+        let fp = &file.fingerprint;
+        Ok(Self {
+            path: encode_path(file.source_path()),
+            identity: fp.identity,
+            modified_ns_since_1601: fp
+                .modified
+                .duration_since(epoch)
+                .map_err(|_| Invalid::Inconsistent)?
+                .as_nanos(),
+            header: STANDARD.encode(fp.header),
+        })
+    }
+
+    pub fn matches(&self, file: &crate::PackageRef) -> bool {
+        Self::capture(file).is_ok_and(|fresh| {
+            fresh.identity == self.identity
+                && fresh.modified_ns_since_1601 == self.modified_ns_since_1601
+                && fresh.header == self.header
+        })
+    }
     /// Display/comparison only. Never grants access to the named file.
     pub fn historical_path(&self) -> Option<PathBuf> {
         if self.path.len() > 21848 {
@@ -213,6 +235,22 @@ struct Data {
 pub struct Snapshot(Data);
 
 impl Snapshot {
+    /// Even when individual records fail validation, a readable v1 envelope
+    /// can raise the recovery counters. Never derive rows or authority here.
+    pub fn recovery_limits(bytes: &[u8]) -> Option<(u64, u64)> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            schema_version: u32,
+            generation: u64,
+            last_id: u64,
+        }
+        if bytes.len() > MAX_BYTES {
+            return None;
+        }
+        let e: Envelope = serde_json::from_slice(bytes).ok()?;
+        (e.schema_version == VERSION && e.last_id <= MAX_ID).then_some((e.generation, e.last_id))
+    }
+
     /// Caller assigns the generation before dispatch to a storage worker.
     pub fn capture(
         queue: &Queue,
@@ -220,21 +258,13 @@ impl Snapshot {
         mut attempt: impl FnMut(u64) -> Option<Attempt>,
     ) -> Result<Self, Invalid> {
         let mut items = Vec::with_capacity(queue.items.len());
-        let epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(11_644_473_600);
         for item in &queue.items {
             let row = &item.row;
-            let fingerprint = &item.file.fingerprint;
             items.push(Record {
                 id: row.id,
-                source: Source {
-                    path: encode_path(item.file.source_path()),
-                    identity: fingerprint.identity,
-                    modified_ns_since_1601: fingerprint
-                        .modified
-                        .duration_since(epoch)
-                        .map_err(|_| Invalid::Inconsistent)?
-                        .as_nanos(),
-                    header: STANDARD.encode(fingerprint.header),
+                source: match &item.source {
+                    super::ItemSource::Authorized(f) => Source::capture(f)?,
+                    super::ItemSource::History(source) => source.clone(),
                 },
                 name: row.meta.name.clone(),
                 size: row.meta.size,
@@ -322,5 +352,69 @@ impl Snapshot {
             return Err(Invalid::Version(version.schema_version));
         }
         Self::validated(serde_json::from_slice(bytes).map_err(|_| Invalid::Format)?)
+    }
+}
+
+impl Queue {
+    /// Apply the ordinary intake path rule once for the entire reviewed batch.
+    pub fn distinct_sources(&self) -> bool {
+        let mut keys = HashSet::new();
+        self.items
+            .iter()
+            .filter_map(super::Item::authorized)
+            .all(|file| keys.insert(file.key()))
+    }
+
+    /// Build a candidate off-model. Only a newly inspected source can be pending.
+    pub fn push_reviewed(
+        &mut self,
+        record: &Record,
+        status: Status,
+        file: Option<crate::PackageRef>,
+    ) -> crate::Result<()> {
+        use super::{Item, ItemSource, Row};
+        use crate::Fault;
+        if self.active.is_some()
+            || self.items.len() >= LIMIT
+            || record.id > self.serial
+            || self.index(record.id).is_ok()
+        {
+            return Err(Fault::Limit);
+        }
+        let (source, meta) = match (status, file) {
+            (Status::Pending | Status::RetryPending, Some(file))
+                if file.metadata().content_id == record.content_id
+                    && file.metadata().size == record.size
+                    && file.metadata().category == record.category =>
+            {
+                let meta = file.metadata().clone();
+                (ItemSource::Authorized(file.into()), meta)
+            }
+            (Status::Skipped | Status::ReportedComplete | Status::UserVerified, None) => (
+                ItemSource::History(record.source.clone()),
+                crate::Metadata {
+                    name: record.name.clone(),
+                    size: record.size,
+                    content_id: record.content_id.clone(),
+                    category: record.category.clone(),
+                },
+            ),
+            _ => return Err(Fault::Changed),
+        };
+        let pending = matches!(status, Status::Pending | Status::RetryPending);
+        self.items.push(Item {
+            source,
+            row: Row {
+                historical: !pending,
+                id: record.id,
+                meta,
+                status,
+                elapsed_ms: if pending { 0 } else { record.elapsed_ms },
+                percent: if pending { 0. } else { record.percent },
+                fault: if pending { None } else { record.fault },
+            },
+        });
+        self.revision += 1;
+        Ok(())
     }
 }
