@@ -19,6 +19,18 @@ dialog.recovery {
 .recovery h2 {
   font-size: 19px;
 }
+.recovery details {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.recovery summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.recovery summary:hover {
+  color: var(--text);
+}
 .recovery .slots {
   display: grid;
   grid-template-columns: 1fr 1fr;

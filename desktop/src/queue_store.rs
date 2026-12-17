@@ -209,7 +209,7 @@ impl Store {
         ]))
     }
 
-    /// Only for an explicit, reviewed decision under the existing lock.
+    /// Resolve a reviewed decision or a proven settled queue under the existing lock.
     pub fn resolve(
         &mut self,
         old: &Originals,

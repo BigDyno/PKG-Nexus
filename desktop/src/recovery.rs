@@ -5,7 +5,7 @@ use nexus_engine::{
     PackageRef,
     queue::{
         Status,
-        persistence::{Attempt, Invalid, Record, Snapshot},
+        persistence::{Attempt, AttemptPhase, Invalid, Record, Snapshot},
     },
 };
 use pkg_nexus::queue_store::{Evidence, Review};
@@ -34,17 +34,27 @@ struct Selection {
 #[derive(Clone)]
 pub(super) struct Recovery {
     slots: Arc<Review>,
+    conflict: bool,
     picks: BTreeMap<(bool, u64), Selection>,
     revision: u32,
 }
 
 #[derive(Serialize)]
+struct Remaining {
+    count: usize,
+    bytes: String,
+    ready: bool,
+}
+
+#[derive(Serialize)]
 pub(super) struct Details {
+    remaining: Option<Remaining>,
     revision: u32,
     primary: String,
     backup: String,
     protected: bool,
     repair: bool,
+    conflict: bool,
     rows: Vec<HistoryRow>,
     total: String,
 }
@@ -136,6 +146,85 @@ fn pending(r: &Record) -> bool {
     r.status == Status::Pending && r.attempt.is_none() && r.fault.is_none()
 }
 
+// A saved label alone cannot settle an outstanding submission. The existing
+// driver records Draining on durable completion and retains faults on Skip.
+fn safe_terminal(r: &Record) -> bool {
+    if !settled(r) {
+        return false;
+    }
+    let phase = r.attempt.as_ref().map(|a| a.phase);
+    if r.status == Status::ReportedComplete {
+        return r.fault.is_none() && matches!(phase, None | Some(AttemptPhase::Draining));
+    }
+    match r.fault {
+        None => matches!(phase, None | Some(AttemptPhase::Draining)),
+        Some(Fault::Rejected | Fault::RejectedCode(_)) => {
+            matches!(phase, None | Some(AttemptPhase::Intent))
+        }
+        Some(Fault::ConsoleError(_)) => matches!(phase, None | Some(AttemptPhase::Tracking)),
+        Some(Fault::Cancelled) => matches!(phase, None | Some(AttemptPhase::Stopping)),
+        _ => false,
+    }
+}
+
+// An ordinary terminal checkpoint rotates its own in-flight snapshot into
+// the backup. Check attempt identity before treating that evidence as older.
+fn conflicts(slots: &Review) -> bool {
+    let (Evidence::Historical(primary), Evidence::Historical(backup)) =
+        (&slots.primary, &slots.backup)
+    else {
+        return false;
+    };
+    let current: BTreeMap<_, _> = primary.items().iter().map(|r| (r.id, r)).collect();
+    backup.items().iter().any(|old| {
+        let Some(&new) = current.get(&old.id) else {
+            return !pending(old) && !safe_terminal(old);
+        };
+        if old.content_id != new.content_id || old.size != new.size || old.category != new.category
+        {
+            return true;
+        }
+        if pending(old) || old == new {
+            return false;
+        }
+        if pending(new) {
+            return true;
+        }
+        if let Some(a) = &old.attempt {
+            let Some(b) = &new.attempt else { return true };
+            if a.number != b.number
+                || a.destination != b.destination
+                || a.submitted_at_ms != b.submitted_at_ms
+                || (a.task_id.is_some() && a.task_id != b.task_id)
+            {
+                return true;
+            }
+        }
+        if new.status == Status::ReportedComplete {
+            return old.status != Status::Transferring
+                || old.fault.is_some()
+                || old.source != new.source
+                || !old.attempt.as_ref().is_some_and(|a| {
+                    matches!(
+                        a.phase,
+                        AttemptPhase::Intent | AttemptPhase::Accepted | AttemptPhase::Tracking
+                    )
+                });
+        }
+        if safe_terminal(new) {
+            // Skip/verification may retain a known terminal fault, but may
+            // never erase an unknown outcome in the other slot.
+            return old.fault != new.fault
+                || old.attempt != new.attempt
+                || matches!(
+                    old.status,
+                    Status::Transferring | Status::Uncertain | Status::RetryPending
+                );
+        }
+        false
+    })
+}
+
 fn outcome(r: &Record) -> &'static str {
     match r.status {
         Status::UserVerified => "Verified by you",
@@ -167,10 +256,42 @@ fn outcome(r: &Record) -> &'static str {
 impl Recovery {
     pub(super) fn new(slots: Review) -> Self {
         Self {
+            conflict: conflicts(&slots),
             slots: Arc::new(slots),
             revision: 0,
             picks: BTreeMap::new(),
         }
+    }
+    // None requires detailed review. Zero means a nonempty, settled queue.
+    fn remaining(&self) -> Option<Remaining> {
+        if self.conflict || self.slots.protected() || self.slots.committed_generation().is_err() {
+            return None;
+        }
+        let rows = self.snapshot(false)?.items();
+        if rows.is_empty() {
+            return None;
+        }
+        let (mut count, mut bytes, mut ready) = (0, 0u128, true);
+        for row in rows {
+            if pending(row) {
+                count += 1;
+                bytes += u128::from(row.size);
+                ready &= self.picks.get(&(false, row.id)).is_some_and(|p| {
+                    matches!(p.state, SourceState::Ready | SourceState::Moved) && p.file.is_some()
+                });
+            } else if !safe_terminal(row) {
+                return None;
+            }
+        }
+        Some(Remaining {
+            count,
+            bytes: bytes.to_string(),
+            ready,
+        })
+    }
+
+    pub(super) fn can_clear(&self) -> bool {
+        self.remaining().is_some_and(|work| work.count == 0)
     }
     fn snapshot(&self, backup: bool) -> Option<&Snapshot> {
         match if backup {
@@ -220,21 +341,25 @@ impl Recovery {
                         .map(|a| format!("{}:{}", a.destination.remote, a.destination.port)),
                     evidence: if conflict.is_some() {
                         "Conflicting history in other file"
+                    } else if settled(r) && !safe_terminal(r) {
+                        "Previous submission needs review"
                     } else {
                         outcome(r)
                     },
                     fault: history.fault,
                     pending: pending(r) && conflict.is_none() && !backup && !repair,
-                    settled: settled(r),
+                    settled: safe_terminal(r),
                 });
             }
         }
         Details {
+            remaining: if backup { None } else { self.remaining() },
             revision: self.revision,
             primary: describe(&self.slots.primary),
             backup: describe(&self.slots.backup),
             protected: self.slots.protected(),
             repair,
+            conflict: self.conflict,
             rows,
             total: total.to_string(),
         }
@@ -249,7 +374,7 @@ impl Recovery {
         let snapshot = self.snapshot(backup).ok_or(Fault::NoPackage)?;
         let mut updates = Vec::new();
         for r in snapshot.items() {
-            if id.is_some_and(|n| n != r.id) || id.is_none() && settled(r) {
+            if id.is_some_and(|n| n != r.id) || id.is_none() && safe_terminal(r) {
                 continue;
             }
             let original = r.source.historical_path().ok_or(Fault::FileType)?;
@@ -314,10 +439,15 @@ impl Recovery {
         let mut attempts = BTreeMap::new();
         let mut retry = HashSet::new();
         let repair = self.slots.committed_generation().is_err();
-        let mut archive = d.discard || d.backup || repair;
+        let mut archive = d.backup || repair || self.conflict;
         let mut messages = Vec::new();
         if d.discard {
-            messages.push("Discard the saved queue? This does not cancel console tasks or prove their outcome.".to_string());
+            if self.remaining().is_some() && !archive {
+                messages.push("Discard the previous queue?".into());
+            } else {
+                archive = true;
+                messages.push("Discard the saved queue? This does not cancel console tasks or prove their outcome.".into());
+            }
         } else {
             let snapshot = self.snapshot(d.backup).ok_or(Fault::NoPackage)?;
             let other = self.other_outcomes(d.backup);
@@ -337,7 +467,7 @@ impl Recovery {
                 // if interrupted after replacing the backup.
                 archive |= conflict.is_some();
                 let (status, file) = match choice {
-                    Choice::Keep if settled(r) => (r.status, None),
+                    Choice::Keep if safe_terminal(r) => (r.status, None),
                     Choice::Skip => {
                         skipped += 1;
                         (Status::Skipped, None)
@@ -389,7 +519,7 @@ impl Recovery {
                 messages.push(format!("Remove {removed}, skip {skipped}, mark {verified} verified by you. This does not cancel or confirm console tasks."));
             }
             if !retry.is_empty() {
-                messages.push(format!("Authorize {} new transfers? Check console Downloads first. Retrying can duplicate an existing task. Start is still required.",retry.len()));
+                messages.push("Restart the selected transfers from the beginning? Check console Downloads first. This can duplicate an existing task. You must still select Start.".into());
             }
             if changed > 0 {
                 messages.push(format!("Use {changed} changed source files? Their fingerprints differ from the saved files."));
@@ -399,6 +529,8 @@ impl Recovery {
             messages.push(
                 "Repair inconsistent storage? The original files will be archived locally.".into(),
             );
+        } else if self.conflict && !d.discard {
+            messages.push("The two files contain conflicting history. Both will be archived. Check console Downloads before starting.".into());
         }
         Ok(Candidate {
             queue,
@@ -455,7 +587,7 @@ pub(super) async fn authorize_source(
                 .pick_file()
         } else {
             dialog
-                .set_title("Authorize matching packages in this folder")
+                .set_title("Locate packages in this folder")
                 .pick_folder()
         };
         if let Some(path) = path {

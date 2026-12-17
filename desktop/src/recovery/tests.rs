@@ -81,6 +81,7 @@ async fn clean_session_batch_restore_preserves_order_and_requires_start() {
     let (s, mut r) = open(&d);
     assert!(Store::application(&root(&d)).is_err());
     let details = r.details(false);
+    assert!(!details.remaining.unwrap().ready);
     assert_eq!(details.total, "6144");
     assert!(
         details
@@ -92,6 +93,7 @@ async fn clean_session_batch_restore_preserves_order_and_requires_start() {
     assert!(r.plan(decide(&r, [Choice::Queue; 3])).is_err());
     r.authorize(false, None, d.path()).unwrap();
     assert!(r.plan(stale).is_err());
+    assert!(r.details(false).remaining.unwrap().ready);
     assert!(
         r.details(false)
             .rows
@@ -122,6 +124,7 @@ async fn interrupted_and_pending_tasks_require_individual_dispositions() {
     record(&d, &q, |id| if id != 2 { Some(prior()) } else { None });
     let (s, mut r) = open(&d);
     let rows = r.details(false).rows;
+    assert!(r.details(false).remaining.is_none());
     assert_eq!(rows[0].evidence, "Interrupted transfer");
     assert_eq!(rows[1].status, Status::Pending);
     assert_eq!(rows[1].task, Some(57));
@@ -195,10 +198,10 @@ async fn completed_missing_package_needs_no_file_and_failed_task_stays_distinct(
     install_candidate(&s, plan).await.unwrap();
     assert!(s.lock().unwrap().queue.preview_source(3).is_none());
     assert!(shutdown(&s).await);
-    let (s, r) = open(&d);
-    assert_eq!(r.details(false).rows.len(), 2);
-    assert_eq!(r.details(false).rows[0].status, Status::ReportedComplete);
-    assert!(shutdown(&s).await);
+    let saved = disk(&d, "queue.json");
+    assert_eq!(saved.items().len(), 2);
+    assert_eq!(saved.items()[0].status, Status::ReportedComplete);
+    assert_empty_start(&d, 9);
 }
 
 #[tokio::test]
@@ -223,6 +226,7 @@ async fn missing_moved_changed_inaccessible_and_mismatched_sources() {
     r.authorize(false, None, d.path()).unwrap();
     let rows = r.details(false).rows;
     assert_eq!(rows[0].source, SourceState::Missing);
+    assert!(!r.details(false).remaining.unwrap().ready);
     #[cfg(windows)]
     {
         assert_eq!(rows[1].source, SourceState::Inaccessible);
@@ -235,6 +239,7 @@ async fn missing_moved_changed_inaccessible_and_mismatched_sources() {
     #[cfg(windows)]
     assert_eq!(r.details(false).rows[0].source, SourceState::Moved);
     r.authorize(false, Some(1), &file(&d, 1)).unwrap();
+    assert!(!r.details(false).remaining.unwrap().ready);
     let plan = r.plan(decide(&r, [Choice::Queue; 3])).unwrap();
     assert!(plan.warning.as_ref().unwrap().contains("changed"));
     assert_eq!(plan.queue.preview_source(3).unwrap().source_path(), moved);
@@ -307,6 +312,7 @@ async fn older_task_evidence_blocks_a_clean_pending_label() {
     let (s, mut r) = open(&d);
     let rows = r.details(false).rows;
     assert!(!rows[0].pending);
+    assert!(r.details(false).remaining.is_none());
     assert_eq!(rows[0].task, Some(57));
     r.authorize(false, None, d.path()).unwrap();
     assert!(r.plan(decide(&r, [Choice::Queue; 3])).is_err());
@@ -389,4 +395,243 @@ async fn backup_retry_needs_confirmation_and_grant_is_lost_on_restart() {
         .is_err()
     );
     assert!(shutdown(&s).await);
+}
+
+fn disk(d: &TempDir, slot: &str) -> Snapshot {
+    Snapshot::decode(&fs::read(root(d).join(slot)).unwrap()).unwrap()
+}
+
+fn assert_empty_start(d: &TempDir, generation: u64) {
+    let (p, mut q) = Persistence::start(&root(d));
+    assert_eq!(p.status(), Storage::Ready);
+    assert!(q.is_empty() && p.review.is_none() && p.attempts.is_empty());
+    assert!(Store::application(&root(d)).is_err());
+    let primary = disk(d, "queue.json");
+    assert_eq!(primary, disk(d, "queue.json.bak"));
+    assert_eq!((primary.generation(), primary.last_id()), (generation, 4));
+    assert!(primary.items().is_empty());
+    assert!(!fs::read_dir(root(d)).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("queue-history-")
+    }));
+    q.append(vec![PackageRef::inspect(&file(d, 4)).unwrap()])
+        .unwrap();
+    assert_eq!(q.next_pending(), Some(5));
+    assert!(p.shutdown());
+}
+
+fn history(q: &Queue, states: [Status; 3]) -> Queue {
+    let snapshot = Snapshot::capture(q, 1, |_| None).unwrap();
+    let mut out = Queue::empty_after(snapshot.last_id());
+    for (r, status) in snapshot.items().iter().zip(states) {
+        out.push_reviewed(
+            r,
+            status,
+            if status == Status::Pending {
+                q.preview_source(r.id)
+            } else {
+                None
+            },
+        )
+        .unwrap();
+    }
+    out
+}
+
+#[test]
+fn completed_skipped_and_verified_start_empty_without_source_access_or_archives() {
+    for status in [
+        Status::ReportedComplete,
+        Status::Skipped,
+        Status::UserVerified,
+    ] {
+        let (d, q) = seed();
+        record(&d, &history(&q, [status; 3]), |_| None);
+        for id in 1..=3 {
+            fs::remove_file(file(&d, id)).unwrap();
+        }
+        assert_empty_start(&d, 8);
+        // A second empty startup must not consume another generation.
+        assert_empty_start(&d, 8);
+    }
+}
+
+#[tokio::test]
+async fn mixed_banner_counts_only_pending_and_restores_with_one_folder() {
+    for status in [
+        Status::ReportedComplete,
+        Status::Skipped,
+        Status::UserVerified,
+    ] {
+        let (d, q) = seed();
+        record(
+            &d,
+            &history(&q, [status, Status::Pending, Status::Pending]),
+            |_| None,
+        );
+        fs::remove_file(file(&d, 3)).unwrap();
+        let (s, mut r) = open(&d);
+        let work = r.details(false).remaining.unwrap();
+        assert_eq!(
+            (work.count, work.bytes.as_str(), work.ready),
+            (2, "4096", false)
+        );
+        r.authorize(false, None, d.path()).unwrap();
+        assert!(r.details(false).remaining.unwrap().ready);
+        let candidate = r
+            .plan(decide(&r, [Choice::Keep, Choice::Queue, Choice::Queue]))
+            .unwrap()
+            .confirm(|_| panic!("clean batch prompted twice"))
+            .unwrap();
+        install_candidate(&s, candidate).await.unwrap();
+        {
+            let model = s.lock().unwrap();
+            assert_eq!(model.queue.next_pending(), Some(1));
+            assert!(model.queue.preview_source(3).is_none());
+            assert!(model.queue.active.is_none() && model.session.is_none());
+        }
+        assert!(shutdown(&s).await);
+    }
+}
+
+fn terminal_pair(d: &TempDir, mut q: Queue, current: Option<Attempt>) {
+    q.edit(Edit::Remove(vec![1, 2])).unwrap();
+    q.begin(q.revision, false).unwrap();
+    record(d, &q, |_| Some(prior()));
+    q.update(Report {
+        stage: Stage::ReportedComplete,
+        task_id: Some(57),
+        ..Default::default()
+    });
+    Store::application(&root(d))
+        .unwrap()
+        .save(&Snapshot::capture(&q, 8, |_| current.clone()).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn durable_terminal_supersedes_its_accepted_backup_only() {
+    let (d, q) = seed();
+    let completed = Attempt {
+        phase: AttemptPhase::Draining,
+        ..prior()
+    };
+    terminal_pair(&d, q, Some(completed.clone()));
+    assert_empty_start(&d, 9);
+    for conflicting in [
+        None,
+        Some(prior()),
+        Some(Attempt {
+            task_id: Some(99),
+            ..completed.clone()
+        }),
+        Some(Attempt {
+            number: 2,
+            ..completed.clone()
+        }),
+        Some(Attempt {
+            destination: Destination {
+                port: 12801,
+                ..prior().destination
+            },
+            ..completed.clone()
+        }),
+    ] {
+        let (d, q) = seed();
+        terminal_pair(&d, q, conflicting);
+        let (p, empty) = Persistence::start(&root(&d));
+        assert_eq!(p.status(), Storage::Review);
+        assert!(empty.is_empty() && p.review.as_ref().unwrap().remaining().is_none());
+        assert_eq!(disk(&d, "queue.json").generation(), 8);
+        assert_eq!(disk(&d, "queue.json.bak").generation(), 7);
+        assert!(p.shutdown());
+    }
+}
+
+#[tokio::test]
+async fn unresolved_evidence_prevents_silent_cleanup_and_startup_activity() {
+    let (d, q) = seed();
+    record(&d, &history(&q, [Status::Skipped; 3]), |id| {
+        (id == 1).then(|| Attempt {
+            phase: AttemptPhase::SubmissionUnknown,
+            task_id: None,
+            ..prior()
+        })
+    });
+    let before = fs::read(root(&d).join("queue.json")).unwrap();
+    let (s, r) = open(&d);
+    assert!(r.remaining().is_none());
+    assert!(
+        r.details(false)
+            .rows
+            .iter()
+            .all(|row| row.source == SourceState::Unchecked)
+    );
+    {
+        let mut m = s.lock().unwrap();
+        assert!(m.take_auto(std::time::Instant::now()).is_none());
+        assert!(m.session.is_none() && m.config.is_none() && m.verified.is_none());
+        assert!(m.queue.preview_source(1).is_none() && m.retry_authorized.is_empty());
+    }
+    assert!(shutdown(&s).await);
+    assert_eq!(fs::read(root(&d).join("queue.json")).unwrap(), before);
+}
+
+#[tokio::test]
+async fn clean_discard_requires_consent_and_leaves_a_usable_queue() {
+    let (d, q) = seed();
+    record(&d, &q, |_| None);
+    let (s, r) = open(&d);
+    let discard = || {
+        r.plan(Decision {
+            revision: 0,
+            backup: false,
+            discard: true,
+            choices: vec![],
+        })
+        .unwrap()
+    };
+    assert!(matches!(
+        discard().confirm(|_| false),
+        Err(Fault::Cancelled)
+    ));
+    assert_eq!(disk(&d, "queue.json").generation(), 7);
+    install_candidate(&s, discard().confirm(|_| true).unwrap())
+        .await
+        .unwrap();
+    assert!(s.lock().unwrap().persistence.allow_edit().is_ok());
+    assert!(s.lock().unwrap().queue.is_empty());
+    assert!(shutdown(&s).await);
+    assert_empty_start(&d, 8);
+}
+
+#[cfg(windows)]
+#[test]
+fn interrupted_cleanup_keeps_lock_and_blocks_old_primary_on_restart() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (d, q) = seed();
+    record(&d, &history(&q, [Status::ReportedComplete; 3]), |_| None);
+    let guard = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(root(&d).join("queue.json"))
+        .unwrap();
+    let (p, empty) = Persistence::start(&root(&d));
+    assert_eq!(p.status(), Storage::Uncertain);
+    assert!(empty.is_empty() && p.writable().is_err());
+    assert!(Store::application(&root(&d)).is_err());
+    assert_eq!(disk(&d, "queue.json").generation(), 7);
+    assert!(disk(&d, "queue.json.bak").items().is_empty());
+    assert!(!p.shutdown());
+    drop(guard);
+    let (p, empty) = Persistence::start(&root(&d));
+    assert_eq!(p.status(), Storage::Review);
+    let review = p.review.as_ref().unwrap();
+    assert!(empty.is_empty() && review.remaining().is_none());
+    assert!(review.details(false).repair);
+    assert_eq!(disk(&d, "queue.json.bak").generation(), 8);
+    assert!(p.shutdown());
 }

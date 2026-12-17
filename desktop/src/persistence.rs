@@ -90,16 +90,29 @@ impl Persistence {
                     let history = [&slots.primary, &slots.backup].iter().any(
                         |slot| matches!(slot, Evidence::Historical(s) if !s.items().is_empty()),
                     );
-                    if history || slots.protected() || slots.committed_generation().is_err() {
-                        (
-                            generation,
-                            last,
-                            Storage::Review,
-                            Some(Recovery::new(slots)),
-                        )
-                    } else {
+                    if !history && !slots.protected() && slots.committed_generation().is_ok() {
                         originals = None;
                         (generation, last, Storage::Ready, None)
+                    } else {
+                        let review = Recovery::new(slots);
+                        if review.can_clear() {
+                            // Still on the owning worker, before publishing Ready.
+                            // Resolve rechecks both original files and clears backup first.
+                            let empty = Queue::empty_after(last);
+                            let cleared = generation
+                                .checked_add(1)
+                                .and_then(|next| Snapshot::capture(&empty, next, |_| None).ok())
+                                .filter(|next| store.resolve(bytes, next, false).is_ok());
+                            if let Some(next) = cleared {
+                                originals = None;
+                                (next.generation(), last, Storage::Ready, None)
+                            } else {
+                                state.failed.store(true, Ordering::Release);
+                                (generation, last, Storage::Uncertain, None)
+                            }
+                        } else {
+                            (generation, last, Storage::Review, Some(review))
+                        }
                     }
                 } else {
                     // A read failure must not relinquish the acquired lock.

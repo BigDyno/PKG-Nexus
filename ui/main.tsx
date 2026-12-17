@@ -1653,11 +1653,8 @@ function App() {
             <Icon name="box" />
             Package queue
           </h2>
-          {view?.storage === "Saving" && <small role="status">Saving…</small>}
-          {view?.storage === "Ready" && rows.length > 0 && (
-            <small className="ok">
-              {view.restored ? "Restored · saved" : "Saved"}
-            </small>
+          {view?.storage === "Ready" && view.restored && rows.length > 0 && (
+            <small className="ok">Restored</small>
           )}
           <span className="count" title="Visible / total packages">
             {visible.length}/{rows.length}
@@ -1759,11 +1756,7 @@ function App() {
         ) : view?.storage === "Review" ? (
           <div className="drop">
             <Parcel />
-            <b>Saved queue awaiting review</b>
-            <small>
-              Review the saved packages before adding files or starting a
-              transfer.
-            </small>
+            <small>Transfers wait for you to select Start.</small>
           </div>
         ) : (
           <div className="drop">
@@ -1872,9 +1865,7 @@ function App() {
                     : view?.paused
                       ? stateName
                       : !rows.length
-                        ? view?.storage === "Review"
-                          ? "Review saved queue"
-                          : "Waiting for packages"
+                        ? "Waiting for packages"
                         : !hasPending
                           ? "No pending transfers"
                           : !ready
