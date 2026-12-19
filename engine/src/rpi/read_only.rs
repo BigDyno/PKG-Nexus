@@ -12,6 +12,7 @@ pub struct Capabilities {
     pub title_lookup: Support,
     pub status: Support,
     pub receiver_log: Support,
+    pub pause_resume: Support,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -183,6 +184,8 @@ impl Receiver {
                 } else {
                     Support::Unverified
                 },
+                // Expected on RawBlue 3.58 and Classic 3.53; physical validation pending.
+                pause_resume: Support::Unverified,
             },
             version,
         }

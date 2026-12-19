@@ -1,0 +1,94 @@
+.recovery-banner {
+  background: #15232e;
+  border: 1px solid #335769;
+  border-radius: var(--radius);
+  padding: 7px var(--pad);
+}
+.recovery-banner strong {
+  color: var(--mint);
+}
+.recovery-banner span,
+.recovery p {
+  color: var(--muted);
+  font-size: 13px;
+}
+dialog.recovery {
+  width: min(840px, 95vw);
+  padding: 10px 20px;
+}
+.recovery h2 {
+  font-size: 19px;
+}
+.recovery details {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.recovery summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.recovery summary:hover {
+  color: var(--text);
+}
+.recovery .slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+.recovery .slots button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 13px;
+}
+.recovery .slots button[aria-pressed="true"] {
+  background: #16312e;
+  border-color: #458478;
+  color: var(--mint);
+}
+.recovery .history-list {
+  overflow: auto;
+  max-height: 43vh;
+  border-block: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.recovery .history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(145px, 26%) 172px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 6px;
+  border-top: 1px solid var(--line);
+}
+.recovery .history-row:first-child {
+  border: 0;
+}
+.recovery .history-row > div {
+  min-width: 0;
+}
+.recovery .history-row strong,
+.recovery small {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.recovery .history-row small {
+  margin-top: 3px;
+}
+.recovery .history-row button {
+  margin-top: 6px;
+  min-height: 27px;
+  font-size: 12px;
+}
+.recovery p.uncertain {
+  color: var(--warn);
+}
+.recovery p.bad {
+  color: var(--error);
+}
+.recovery .history-row select {
+  margin: 0;
+}

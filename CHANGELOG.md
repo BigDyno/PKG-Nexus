@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 · 2026-12-19
+
+- Restore pending work from a saved queue. Review uncertain attempts, locate moved sources and choose whether to restart. A restart requires a new Start and begins at byte zero.
+- Pause and resume the same live receiver task on rawblue33 V3.58. Closing the app ends local sharing.
+- Improve opt-in automatic progression across base games, updates and resumed transfers on confirmed rawblue33 V3.58. Manual confirmation remains the default.
+- Keep protocol and detailed session logs off at launch. Limit detailed queue logs to five files of up to 8 MiB each.
+- Retain the single-executable Windows x64 distribution and static WebView2 loader. See the [release notes](docs/release/v1.2.0/RELEASE-NOTES.md).
+
 ## 1.1.1 · 2026-12-15
 
 - Run `pkg-nexus.exe` by itself. The Windows x64 production build now uses pinned Rust MSVC and links the native WebView2 loader statically. Microsoft Edge WebView2 Runtime is still required.

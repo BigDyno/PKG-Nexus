@@ -107,6 +107,7 @@ POST /api/is_exists Authorization: Bearer password
                 title_lookup: Support::Confirmed,
                 status: Support::Confirmed,
                 receiver_log: Support::Unverified,
+                pause_resume: Support::Unverified,
             },
         });
         assert!(supported(&s).is_none());

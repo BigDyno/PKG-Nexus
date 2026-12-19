@@ -93,7 +93,13 @@ The [rawblue33 V3.58 release notes](https://codeberg.org/rawblue33/Remote-PKG-In
 
 A changed, inaccessible or malformed file fails revalidation before submission. Add the file again only after checking it. A missing submission reply, an unconfirmed stop or a request drain timeout requires checking the console. Never infer installation from the progress counter. Retry requeues a single entry for a separate Start. Skip leaves it out. Both operations are local. Credentials, settings, filenames and scan paths do not belong in diagnostic reports.
 
-In experimental automatic mode, look for two full progress samples for the same task and the final callback summary. A missing verification response stops the queue. A clean transfer with insufficient byte evidence pauses for review. A second report below 100% resumes tracking. Never use a completed counter as evidence of installation.
+With **Auto advance** enabled, compare the receiver's complete reports, HTTP coverage and drain. On confirmed rawblue33 V3.58 an update can report its image length and a resumed task can report the remainder. Raw and logical counts can therefore differ. A repeated request increases PC bytes without increasing unique coverage. Ambiguous reports may require more delayed reads. Installation must be checked independently.
+
+**Protocol log** also enables a separate `auto-advance-<time>-<pid>.log` in the same folder when a transfer starts. Both are off at every launch. The application keeps up to five recognized session logs, each capped at 8 MiB. A full log stops accepting new records. Logging is best effort. Disabling it does not change verification.
+
+Use the anonymous attempt number to compare `first_veto`, unique and missing bytes, raw and logical progress, terminal readings and drain. `desktop=next_intent` means the next row was reserved. A desktop decision of `no_remaining_packages` is expected at the end. Stop After Current, a changed queue or a failed save can withhold a successor after a successful transfer. Never share queue files, private paths, addresses, tokens or complete logs without review.
+
+After relaunch, check PS4 Downloads before authorizing a restart. Preserve the local queue and backup if a storage error needs investigation. Restoring pending work cannot reopen the previous HTTP session.
 
 ## V3.58 progress bits
 

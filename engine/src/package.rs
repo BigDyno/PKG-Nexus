@@ -31,8 +31,40 @@ impl Package {
         &self.fingerprint.header
     }
 
+    // A single patch image must account for the entire file after promotion.
+    // A malformed or unfamiliar layout only disables the alternate count.
+    pub(crate) fn patch_offset(&self) -> Option<u64> {
+        let h = self.header();
+        let word = |i: usize| u32::from_be_bytes(h[i..i + 4].try_into().unwrap());
+        let wide = |i: usize| u64::from_be_bytes(h[i..i + 8].try_into().unwrap());
+        let flags = word(0x78);
+        let offset = wide(0x410);
+        let image = wide(0x418);
+        let size = self.meta.size;
+        // First/subsequent patch, excluding remasters and delta patches.
+        let patch = flags & 0x4010_0000 != 0 && flags & 0x0140_0000 == 0;
+        (word(0x74) == 0x1a
+            && patch
+            && word(0x404) == 1
+            && wide(0x20) >= h.len() as u64
+            && wide(0x28) > 0
+            && wide(0x20).checked_add(wide(0x28)) == Some(offset)
+            && u64::from(word(0x7c)) == offset
+            && image > 0
+            && offset.checked_add(image) == Some(size)
+            && wide(0x420) == 0
+            && wide(0x428) == size
+            && wide(0x430) == size)
+            .then_some(offset)
+    }
+
     /// Keep the validated handle for the entire transfer. No request ever reopens a path.
     pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(test)]
+        assert!(
+            !crate::tests::FORBID_QUEUE_IO.get(),
+            "package open during decode"
+        );
         if !path.is_absolute()
             || !path
                 .extension()
@@ -67,35 +99,8 @@ impl Package {
         }
         let mut h = [0u8; 0x438];
         file.read_exact(&mut h).map_err(|_| Fault::FileAccess)?;
-        let word = |i: usize| u32::from_be_bytes(h[i..i + 4].try_into().unwrap()) as u64;
-        let count = word(0x10);
-        let table = word(0x18);
-        let declared = u64::from_be_bytes(h[0x430..].try_into().unwrap());
-        let id = &h[0x40..0x64];
-        if &h[..4] != b"\x7fCNT"
-            || !(1..=65536).contains(&count)
-            || table < 0x438
-            || table + 32 * count > size
-            || declared != size
-            || id[6] != b'-'
-            || id[16] != b'_'
-            || id[19] != b'-'
-            || !id
-                .iter()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-        {
-            return Err(Fault::Header);
-        }
-        let name = path
-            .file_name()
-            .ok_or(Fault::FileType)?
-            .to_string_lossy()
-            .chars()
-            .filter(|c| {
-                !c.is_control() && !matches!(*c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-            })
-            .take(255)
-            .collect();
+        let id = header_id(&h, size)?;
+        let name = display_name(path)?;
         Ok(Self {
             fingerprint: Fingerprint {
                 identity: identity(&file)?,
@@ -111,7 +116,45 @@ impl Package {
             },
         })
     }
+}
 
+pub(crate) fn header_id(h: &[u8; 0x438], size: u64) -> Result<&[u8]> {
+    let word = |i: usize| u32::from_be_bytes(h[i..i + 4].try_into().unwrap()) as u64;
+    let count = word(0x10);
+    let table = word(0x18);
+    let declared = u64::from_be_bytes(h[0x430..].try_into().unwrap());
+    let id = &h[0x40..0x64];
+    if &h[..4] != b"\x7fCNT"
+        || !(1..=65536).contains(&count)
+        || table < 0x438
+        || table + 32 * count > size
+        || declared != size
+        || id[6] != b'-'
+        || id[16] != b'_'
+        || id[19] != b'-'
+        || !id
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    {
+        return Err(Fault::Header);
+    }
+    Ok(id)
+}
+
+pub(crate) fn display_name(path: &Path) -> Result<String> {
+    Ok(path
+        .file_name()
+        .ok_or(Fault::FileType)?
+        .to_string_lossy()
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(*c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+        })
+        .take(255)
+        .collect())
+}
+
+impl Package {
     pub(crate) fn read(&self, offset: u64, count: usize) -> io::Result<Vec<u8>> {
         let mut data = vec![0; count];
         #[cfg(windows)]
@@ -124,6 +167,17 @@ impl Package {
         data.truncate(n);
         Ok(data)
     }
+}
+
+/// Diagnose only an already authorized source. Never follow an ancestor link.
+pub fn missing_source(path: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let Ok(_pins) = guard_dirs(parent) else {
+        return false;
+    };
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
 // Lexical only. Also usable for checking stored folder preferences without I/O.
@@ -236,6 +290,38 @@ pub(crate) fn guard_dirs(dir: &Path) -> Result<Vec<File>> {
     Ok(guards)
 }
 
+/// Pin every component of an existing application data directory. Unlike
+/// package inputs, persistence must never traverse a share or mapped drive.
+pub fn pin_local_directory(dir: &Path) -> Result<Vec<File>> {
+    check_path(dir)?;
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, QueryDosDeviceW};
+        let Some(Component::Prefix(prefix)) = dir.components().next() else {
+            return Err(Fault::FileType);
+        };
+        let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+            return Err(Fault::FileType);
+        };
+        let drive = [letter as u16, 58, 0];
+        let root = [letter as u16, 58, 92, 0];
+        let mut target = [0u16; 1024];
+        // SAFETY: terminated input strings and writable buffer of the supplied length.
+        let count =
+            unsafe { QueryDosDeviceW(drive.as_ptr(), target.as_mut_ptr(), target.len() as u32) };
+        let device = String::from_utf16_lossy(&target[..count as usize]);
+        let volume = device.split('\0').next().unwrap_or_default();
+        if !volume.strip_prefix(r"\Device\HarddiskVolume").is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+            // SAFETY: root is a terminated drive root string. DRIVE_FIXED = 3.
+            || unsafe { GetDriveTypeW(root.as_ptr()) } != 3
+        {
+            return Err(Fault::FileType);
+        }
+    }
+    guard_dirs(dir)
+}
+
 #[cfg(windows)]
 fn identity(file: &File) -> Result<(u64, u64, u64)> {
     use std::os::windows::io::AsRawHandle;
@@ -265,16 +351,16 @@ fn identity(file: &File) -> Result<(u64, u64, u64)> {
 }
 
 #[derive(Clone, PartialEq)]
-struct Fingerprint {
-    identity: (u64, u64, u64),
-    modified: std::time::SystemTime,
-    header: [u8; 0x438],
+pub(crate) struct Fingerprint {
+    pub(crate) identity: (u64, u64, u64),
+    pub(crate) modified: std::time::SystemTime,
+    pub(crate) header: [u8; 0x438],
 }
 
 #[derive(Clone)]
 pub struct PackageRef {
     path: PathBuf,
-    fingerprint: Fingerprint,
+    pub(crate) fingerprint: Fingerprint,
     pub(crate) meta: Metadata,
 }
 impl PackageRef {

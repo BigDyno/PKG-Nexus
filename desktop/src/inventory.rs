@@ -482,10 +482,14 @@ mod tests {
         }
     }
 
-    #[test]
-    fn additions_and_confirmed_scans_coalesce_and_defer_until_idle() {
+    #[tokio::test]
+    async fn additions_and_confirmed_scans_coalesce_and_defer_until_idle() {
         let dir = tempfile::tempdir().unwrap();
+        let storage = tempfile::tempdir().unwrap();
         let mut s = queue();
+        s.persistence =
+            crate::persistence::Persistence::start(&storage.path().join("local.pkgnexus.desktop"))
+                .0;
         for i in 5..=7 {
             let path = dir.path().join(format!("{i}.pkg"));
             let mut p = vec![0; 2048];
@@ -500,6 +504,13 @@ mod tests {
                 s.insert(vec![nexus_engine::PackageRef::inspect(&path).unwrap()])
                     .unwrap();
                 assert!(s.inventory.pending.is_some());
+                assert!(
+                    s.persistence
+                        .barrier(&s.queue)
+                        .unwrap()
+                        .acknowledged()
+                        .await
+                );
             }
         }
         s.scan = Some(Arc::new(AtomicBool::new(false)));
@@ -521,6 +532,7 @@ mod tests {
         let before = s.queue.revision;
         let job = s.take_auto(due()).unwrap();
         assert_eq!(job.ids.len(), 7);
+        assert!(s.persistence.shutdown());
         assert_eq!(s.queue.revision, before);
         assert!(!s.queue.paused && s.queue.active.is_none());
         assert!(s.inventory.pending.is_none());

@@ -1,0 +1,16 @@
+PKG Nexus 1.2.0 | Windows x64 MSVC
+
+Production validation on the build host
+- Rust 1.100.1 x86_64-pc-windows-msvc, repository target configuration.
+- npm ci --ignore-scripts, lint, production UI build and 25 Node tests passed.
+- Rustfmt, strict all-target Clippy and locked debug and release builds passed.
+- Per profile: 141 engine, 17 desktop library and 58 desktop application tests passed. No failures. Two opt-in tests were run separately.
+- Native taskbar smoke passed at 10%, 50%, 100% and clear. Local release coverage benchmark passed.
+- npm audit found zero vulnerabilities. cargo-deny 0.22.3 advisories passed for MSVC and the complete lockfile.
+- Default production replay matched the accepted R4 decisions across all eight complete historical captures. The suite includes transfer evidence with tracing off, callback protection, queue durability, cancellation, interrupted requests, multiple pauses and a two-row loopback queue.
+- Diagnostics-off and retention tests passed. The recovery lab, test feature and private tooling are excluded from the release.
+- Portable production build and independent verification passed. Both manifests, exact archive entries, PE imports, private path scans, static SDK hashes, linked loader routines and licensing material checked.
+- CycloneDX 1.5 schema structure, 483 unique components, lockfile inventories and executable and loader hashes passed. The schema validator ignores optional IRI and international email formats unused by this inventory. All 281 MSVC registry archives matched recorded hashes.
+- Extracted EXE alone with system-only PATH and fresh WebView2 profile: correct window, enabled Add files, Protocol log off, unchanged detailed traces, no external loader or VC runtime dependency in the app, six WebView2 children, zero exit and clean child shutdown.
+
+Physical acceptance applies to the operator's RawBlue 3.58 R4 run. No additional receiver activity was performed. The production executable was launch-tested on the build host. No new clean-machine or flatz pause/resume claim is made.

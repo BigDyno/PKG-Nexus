@@ -2,9 +2,9 @@
 
 # PKG Nexus — PS4 Remote Package Installer Sender for Windows
 
-**Windows x64 · v1.1.1 · Rust + Tauri**
+**Windows x64 · v1.2.0 · Rust + Tauri**
 
-**Smaller. Simpler. Standalone.** Run `pkg-nexus.exe` alone: the native WebView2 loader is built in. The full portable ZIP is **3.75 MiB (36.6% smaller than v1.1.0)**; the executable is 24.6% smaller. Microsoft Edge WebView2 Runtime remains required. Keep the supplied licensing notices. See the [v1.1.1 release notes](docs/release/v1.1.1/RELEASE-NOTES.md).
+**Pause an active transfer, advance through a queue and recover unfinished work.** The Windows executable includes the static WebView2 loader. Microsoft Edge WebView2 Runtime remains required. See the [v1.2.0 release notes](docs/release/v1.2.0/RELEASE-NOTES.md).
 
 **Automatic Console Check is on by default.** Disable it under Settings → Console intelligence before verification if you want manual checks only. Checks send queued title IDs to the selected receiver over unencrypted LAN HTTP. See the [v1.1.0 release notes](docs/release/RELEASE-NOTES.md) for changes and limitations. Screenshots below show v1.1.0 with fictional demonstration data.
 
@@ -12,7 +12,7 @@
 
 PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Windows PC to a compatible Remote Package Installer (RPI) on your console. Build a queue, review its order and monitor each transfer over a trusted private network.
 
-[**Download v1.1.1 for Windows x64**](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.1.1/PKG-Nexus-v1.1.1-windows-x64.zip) · [Release notes and checksums](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.1)
+[**Download v1.2.0 for Windows x64**](https://github.com/BigDyno/PKG-Nexus/releases/download/v1.2.0/PKG-Nexus-v1.2.0-windows-x64.zip) · [Release notes and checksums](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.2.0)
 
 ![PKG Nexus v1.1.0 dashboard with a verified receiver and demonstration queue](docs/screenshots/v1.1.0/dashboard.png)
 
@@ -42,7 +42,8 @@ PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Wi
 - Identify base games, updates and DLC by category, version and embedded artwork. Related packages can share cached artwork without a network lookup.
 - Inspect package details, copy a filename or title ID and reveal a selected file in Explorer.
 - Monitor receiver progress alongside PC throughput, bytes served, elapsed time, queue estimates and Windows taskbar progress.
-- Stop after the current package or request cancellation. Manual confirmation is the default. **Auto advance is experimental.**
+- Pause or resume a live task on rawblue33 V3.58, stop after the current package or request cancellation. Manual confirmation is the default.
+- Restore pending items after closing the app. Review interrupted attempts before deciding whether to start again.
 
 ![Synthetic transfer showing the throughput graph and separate PC and console counts](docs/screenshots/v1.1.0/active-transfer.png)
 
@@ -54,8 +55,8 @@ Windows x64 with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.c
 
 | Receiver | PKG Nexus profile | Port | Evidence |
 | --- | --- | --- | --- |
-| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
-| flatz v1.02 | Classic | 12800 | Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
+| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Discovery and transfers tested. Six-row queue, native pause/resume and automatic progression through games and updates physically validated. |
+| flatz v1.02 | Classic | 12800 | Earlier PS4 Pro discovery and transfer tests. Whole-file progression checks only. Native pause/resume and unattended update sequencing unverified. |
 | rawblue33 V3.53 | rawblue33 | 12801 is the profile default. Verify on receiver. | Hardware unverified. |
 | Other versions and forks | As applicable | Verify on receiver | Unverified. |
 
@@ -65,7 +66,7 @@ See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical valida
 
 ## Install and transfer
 
-1. Obtain `PKG-Nexus-v1.1.1-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.1.1 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.1.1). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
+1. Obtain `PKG-Nexus-v1.2.0-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.2.0 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.2.0). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
 2. Extract the entire ZIP to a new folder you control. Keep the license and notices. No adjacent DLL is needed. Run the executable as a normal user. No development tools or installer are required.
 3. Open **Console**, choose the PC interface on the PS4's private subnet, choose **Discover Console** and verify the selected result, or enter the console IP, receiver and port manually and choose **Test connection**. The verification time records a past check.
 4. Use **Add files**, **Scan folder** or drag and drop. Review folder matches before adding them. Enable recursive scanning in Settings if needed. Right-click a row or press Shift+F10 for details and actions.
@@ -75,7 +76,7 @@ See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical valida
 To check the ZIP in PowerShell, run
 
 ```powershell
-Get-FileHash .\PKG-Nexus-v1.1.1-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PKG-Nexus-v1.2.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Use local drives or a trusted SMB share accessible to the current Windows account. PKG Nexus streams directly from the selected file. Speed depends on source storage, network conditions and receiver behavior. Keep the share connected during transfer.
@@ -104,17 +105,23 @@ Under **Activity**, PC diagnostics work with either profile. After a connection 
 
 ## Queue modes
 
-Leave **Auto advance (experimental)** unchecked for manual confirmation. Enabling it is a saved opt-in for future queues. Use only with independent packages and monitor the console during initial trials. A second progress check four seconds later, matching byte totals, callback counts and a clean shutdown allow the next submission. These checks cannot guarantee that the receiver has finished using the URL or installed the package. An edit or insufficient evidence can still pause the queue. **Notify on finish** saves a preference for a local completion dialog.
+Leave **Auto advance** unchecked for manual confirmation. Enable it to save your preference for future queues. After the first complete report, Nexus checks the same task again after four seconds and waits for the HTTP session to drain. On confirmed rawblue33 V3.58 it also checks unique file coverage and reconciles valid update or resumed counters. Ambiguous states can require additional readings. Insufficient evidence, edits or a failed queue save prevent automatic progression. Verify installation on the PS4. **Notify on finish** enables a local completion dialog.
+
+**Pause** and **Resume** act on the same receiver task while Nexus remains open. Keep the source and network available. The controls depend on receiver support. A rejected or uncertain command needs operator attention. **Stop after current** prevents the next automatic start.
+
+### Recover a saved queue
+
+On launch, restore pending packages or review the saved queue. Locate moved files if prompted. A settled queue can clear automatically. Check PS4 Downloads before deciding what happened to an interrupted attempt. **Verified by you**, **Skip package** and **Remove package** are local decisions. **Restart transfer** requires an explicit Start and submits a fresh request from the beginning. Queue recovery never starts a transfer automatically or reconnects to a partial download.
 
 The summary excludes skipped rows from the transfer workload. Failed or cancelled rows count as fully outstanding until skipped or removed. Queue ETA estimates transfer time only. The final average uses package bytes divided by elapsed time from submission to reported transfer completion. The PC rate separately includes repeated HTTP reads.
 
 ## Understanding progress
 
-For a diagnostic run, enable **Protocol log** in **Settings** before testing or submitting. It starts off each time you launch the app. The [diagnostic guide](docs/guides/DIAGNOSTICS.md) explains how to read `%LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log`. Error codes, task ID and package connection status are also available in the UI with tracing off.
+For a diagnostic run, enable **Protocol log** in **Settings** before testing or submitting. It starts off each time you launch the app. The [diagnostic guide](docs/guides/DIAGNOSTICS.md) explains how to read `%LOCALAPPDATA%\local.pkgnexus.desktop\protocol.log`. Error codes, task ID and package connection status are also available in the UI with tracing off. This also enables up to five detailed auto-advance logs of up to 8 MiB each.
 
 The bar, received bytes and ETA reflect RPI data. A dash indicates unavailable data. During retries, the bar retains the last report. **PC bytes served** counts HTTP body bytes produced, including repeats, probes and buffered bytes. Throughput averages that counter over roughly five seconds. Completion describes the receiver's transfer report. Verify installation on the PS4.
 
-A dropped HTTP request can restart with a byte range while the session is active. If the submission result is uncertain, check the PS4 before retrying. Exiting ends local sharing and discards the queue. The app remembers your private console address, receiver, port, PC interface address, last folder and recursion preference in `settings.json` beside the logs. Delete that file while the app is closed to reset. Startup never scans or connects. It cannot guarantee remote cancellation. Logs are stored at `%LOCALAPPDATA%\local.pkgnexus.desktop\diagnostic.log` when writable.
+While the session is live the receiver may request byte ranges again. Closing the app ends local sharing and cannot guarantee remote cancellation. Keep `queue.json`, its backup, recovery copies and `settings.json` private. They can contain paths, console addresses and attempt metadata. The standard activity log is `%LOCALAPPDATA%\local.pkgnexus.desktop\diagnostic.log`. Startup never scans for receivers or submits packages.
 
 ## Troubleshooting
 
@@ -138,7 +145,7 @@ One selected receiver and one active transfer. A sleeping PS4 may be silent. Dis
 
 ## Build from source
 
-Use Node 26 with npm, rustup and a Visual Studio x64 developer PowerShell with MSVC C++ tools, DUMPBIN and the Windows SDK. The repository pins Rust 1.100.1 with rustfmt and Clippy and defaults to `x86_64-pc-windows-msvc`. Rustup installs the pin on first use. This workstation can instead use its verified project-local tools by running `. .\scripts\local-tools.ps1` from the repository root. The script changes only the current shell.
+Use Node 26 with npm, rustup and a Visual Studio x64 developer PowerShell with MSVC C++ tools, DUMPBIN and the Windows SDK. The repository pins Rust 1.100.1 with rustfmt and Clippy and defaults to `x86_64-pc-windows-msvc`. Rustup installs the pin on first use.
 
 ```powershell
 npm.cmd ci --ignore-scripts
@@ -147,7 +154,7 @@ cargo build --locked --workspace
 .\target\msvc\x86_64-pc-windows-msvc\debug\pkg-nexus.exe
 ```
 
-Use `npm.cmd run desktop` to rebuild the frontend and run from source. Run `.\scripts\portable.ps1` from the repository root to build and verify the release, collect notices and write the ZIP, CycloneDX inventory and external checksum manifest in `artifacts/v1.1.1/`. Run `.\scripts\verify-portable.ps1` to repeat verification independently. Internet access is used for dependency acquisition and auditing during development. The application bundles its assets and has no hosted service.
+Use `npm.cmd run desktop` to rebuild the frontend and run from source. Run `.\scripts\portable.ps1` from the repository root to build and verify the release, collect notices and write the ZIP, CycloneDX inventory and external checksum manifest in `artifacts/v1.2.0/`. Run `.\scripts\verify-portable.ps1` to repeat verification independently. Internet access is used for dependency acquisition and auditing during development. The application bundles its assets and has no hosted service.
 
 See [Architecture and compatibility](docs/architecture/ARCHITECTURE.md), [Testing](docs/development/TESTING.md), [Security](SECURITY.md), [Threat model](docs/security/THREAT-MODEL.md), [Notices](THIRD-PARTY-NOTICES.md), [Roadmap](docs/development/ROADMAP.md) and [Changelog](CHANGELOG.md).
 
