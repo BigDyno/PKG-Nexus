@@ -1,6 +1,13 @@
 use super::*;
 mod diagnostics;
+mod evidence;
+mod patch;
+mod pause_resume;
+mod persistence;
 mod queue;
+thread_local! {
+    pub(crate) static FORBID_QUEUE_IO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 mod read_only;
 use crate::server::Server;
 use axum::{
@@ -382,6 +389,44 @@ async fn mock() -> (Receiver, Arc<Mutex<Mock>>) {
         Receiver::build(HOST, remote, Profile::Rawblue, Duration::from_secs(2)).unwrap(),
         state,
     )
+}
+
+#[tokio::test]
+async fn invalidation_before_the_first_install_poll_never_submits() {
+    for (profile, cancel_before_probe) in [
+        (Profile::Classic, true),
+        (Profile::Classic, false),
+        (Profile::Rawblue, true),
+        (Profile::Rawblue, false),
+    ] {
+        let (endpoint, requests) = mock().await;
+        let receiver =
+            Receiver::build(HOST, endpoint.remote, profile, Duration::from_secs(2)).unwrap();
+        let (_dir, package) = fixture(2048);
+        let (tx, rx) = oneshot::channel();
+        let mut tx = Some(tx);
+        if cancel_before_probe {
+            tx.take().unwrap().send(()).unwrap();
+        }
+        let mut terminal = None;
+        run(receiver, package, rx, |report| {
+            if report.stage == Stage::Submitting
+                && let Some(tx) = tx.take()
+            {
+                // Same synchronous invalidation used by desktop execution::transfer.
+                tx.send(()).unwrap();
+            }
+            terminal = Some(report);
+        })
+        .await;
+        assert_eq!(terminal.unwrap().stage, Stage::Stopped);
+        let calls = &requests.lock().unwrap().calls;
+        assert!(!calls.iter().any(|op| op == "install" || op == "stop_task"));
+        if !cancel_before_probe {
+            assert_eq!(calls, &["is_exists"]);
+            assert!(tx.is_none());
+        }
+    }
 }
 
 #[tokio::test]

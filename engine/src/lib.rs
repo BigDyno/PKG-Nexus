@@ -1,5 +1,7 @@
 //! One selected package, one LAN receiver, one short-lived HTTP listener.
 mod diagnostics;
+mod evidence;
+pub use evidence::Evidence;
 pub mod discovery;
 mod package;
 pub mod preview;
@@ -8,9 +10,9 @@ mod rpi;
 pub mod scan;
 mod server;
 mod transfer;
-pub use package::{Metadata, Package, PackageRef, check_path};
+pub use package::{Metadata, Package, PackageRef, check_path, missing_source, pin_local_directory};
 pub use rpi::{Capabilities, Detection, Lookup, Profile, Receiver, ReceiverLog, RpiCode, Support};
-pub use transfer::{Report, Stage, run};
+pub use transfer::{Control, Report, Stage, run, run_controlled};
 
 use if_addrs::IfAddr;
 use serde::Serialize;
@@ -18,7 +20,7 @@ use std::net::Ipv4Addr;
 
 pub type Result<T> = std::result::Result<T, Fault>;
 
-#[derive(Debug, Copy, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub enum Fault {
     Interface,
     SubnetTooLarge,
@@ -33,6 +35,7 @@ pub enum Fault {
     Limit,
     DrainTimeout,
     Settings,
+    QueueStorage,
     Bind,
     Network,
     Timeout,
@@ -42,6 +45,7 @@ pub enum Fault {
     UnknownSubmission,
     ConsoleError(RpiCode),
     CancelRejected(RpiCode),
+    Unsupported,
     ProgressUnavailable,
     Expired,
     Busy,

@@ -23,6 +23,7 @@ pub struct Detection {
 }
 
 pub struct Receiver {
+    pub(crate) evidence: crate::Evidence,
     pub(crate) automatic: bool,
     pub(crate) local: Ipv4Addr,
     pub(crate) remote: SocketAddrV4,
@@ -41,7 +42,7 @@ fn network(e: reqwest::Error) -> Fault {
 
 /// The wire value is a 32-bit status word. Preserve its bits even when RPI
 /// prints it as a negative C int. Serde sends the exact unsigned value to IPC.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RpiCode(pub u32);
 
 impl std::fmt::Debug for RpiCode {
@@ -200,16 +201,31 @@ async fn read_response(
     op: &'static str,
     trace: &Trace,
 ) -> Result<Value> {
+    observed_response(reply, op, trace, None).await
+}
+
+async fn observed_response(
+    reply: reqwest::Result<reqwest::Response>,
+    op: &'static str,
+    trace: &Trace,
+    evidence: Option<&crate::Evidence>,
+) -> Result<Value> {
     let mut http = None;
     let mut fields = String::new();
     let result = async {
         let res = reply.map_err(network)?;
         let status = res.status();
         http = Some(status.as_u16());
+        if matches!(op, "pause_task" | "resume_task") && matches!(status.as_u16(), 404 | 405) {
+            return Err(Fault::Unsupported);
+        }
         let data = read_only::bounded(res, 32768).await?;
         let v = decode(&data)?;
         if !v.is_object() {
             return Err(Fault::Protocol);
+        }
+        if let Some(e) = evidence {
+            e.poll(&v)
         }
         if trace.enabled() {
             fields = response_fields(&v);
@@ -287,7 +303,7 @@ pub(crate) fn decode(input: &[u8]) -> Result<Value> {
     serde_json::from_slice(&out).map_err(|_| Fault::Protocol)
 }
 
-fn number(v: &Value) -> Option<u64> {
+pub(crate) fn number(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| {
         let s = v.as_str()?.trim();
         if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
@@ -364,6 +380,11 @@ impl Receiver {
         self
     }
     pub fn new(local: Ipv4Addr, ip: Ipv4Addr, port: u16, profile: Profile) -> Result<Self> {
+        #[cfg(test)]
+        assert!(
+            !crate::tests::FORBID_QUEUE_IO.get(),
+            "receiver probe during decode"
+        );
         let adapters = interfaces()?;
         let nic = adapters
             .iter()
@@ -401,6 +422,11 @@ impl Receiver {
         connect: Duration,
         timeout: Duration,
     ) -> Result<Self> {
+        #[cfg(test)]
+        assert!(
+            !crate::tests::FORBID_QUEUE_IO.get(),
+            "receiver client during decode"
+        );
         let http = Client::builder()
             .no_proxy()
             .local_address(std::net::IpAddr::V4(local))
@@ -418,8 +444,13 @@ impl Receiver {
             profile,
             http,
             automatic: false,
+            evidence: crate::Evidence::default(),
             trace: Trace::default(),
         })
+    }
+    pub fn with_evidence(mut self, evidence: crate::Evidence) -> Self {
+        self.evidence = evidence;
+        self
     }
     /// Called only with sanitized protocol summaries. The sink must not block.
     pub fn with_diagnostics(mut self, sink: impl Fn(String) + Send + Sync + 'static) -> Self {
@@ -431,12 +462,18 @@ impl Receiver {
         format!("http://{}/api/{op}", self.remote)
     }
 
-    async fn post(&self, op: &'static str, payload: Value) -> Result<Value> {
+    pub(crate) async fn post(&self, op: &'static str, payload: Value) -> Result<Value> {
         let mut req = self.http.post(self.url(op)).json(&payload);
         if op == "install" {
             req = req.timeout(Duration::from_secs(45))
         }
-        response(req, op, &self.trace).await
+        observed_response(
+            req.send().await,
+            op,
+            &self.trace,
+            (op == "get_task_progress").then_some(&self.evidence),
+        )
+        .await
     }
 
     pub(crate) async fn submit(&self, url: &str) -> Result<u64> {
@@ -464,7 +501,9 @@ impl Receiver {
                 .emit(|| format!("progress task_id={id} result=Initializing"));
             return Ok(None);
         }
-        let result = result.and_then(|v| Progress::parse(&v));
+        let result = result
+            .and_then(|v| Progress::parse(&v))
+            .map(|p| self.evidence.logical_progress(p));
         self.trace
             .emit(|| format!("progress task_id={id} result={result:?}"));
         result.map(Some)
@@ -473,5 +512,18 @@ impl Receiver {
         self.post("stop_task", json!({"task_id":id}))
             .await
             .map(|_| ())
+    }
+    pub(crate) async fn pause(&self, id: u64) -> Result<()> {
+        self.control("pause_task", id).await
+    }
+    pub(crate) async fn resume(&self, id: u64) -> Result<()> {
+        self.control("resume_task", id).await
+    }
+    async fn control(&self, op: &'static str, id: u64) -> Result<()> {
+        let v = self.post(op, json!({"task_id":id})).await?;
+        if !crate::evidence::task_matches(&v, id) {
+            return Err(Fault::Protocol);
+        }
+        Ok(())
     }
 }

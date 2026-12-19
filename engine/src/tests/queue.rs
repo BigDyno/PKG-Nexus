@@ -408,6 +408,13 @@ async fn scripted_mock(
     profile: Profile,
     replies: Vec<Value>,
 ) -> (Receiver, Arc<Mutex<Vec<String>>>) {
+    sized_mock(profile, replies, 2048).await
+}
+pub(super) async fn sized_mock(
+    profile: Profile,
+    replies: Vec<Value>,
+    size: usize,
+) -> (Receiver, Arc<Mutex<Vec<String>>>) {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let log = calls.clone();
     let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -431,7 +438,7 @@ async fn scripted_mock(
                         .bytes()
                         .await
                         .unwrap();
-                    assert_eq!(chunk.len(), 2048);
+                    assert_eq!(chunk.len(), size);
                     Json(json!({"status":"success","task_id":1}))
                 }
             }),

@@ -379,8 +379,14 @@ export function phase(
   blocked?: string,
   paused?: boolean,
   done?: boolean,
+  transferStage?: string,
 ) {
-  if (active) return "Transferring";
+  if (active) {
+    if (transferStage === "Paused") return "Paused";
+    if (transferStage === "Pausing") return "Pausing";
+    if (transferStage === "Resuming") return "Resuming";
+    return "Transferring";
+  }
   if (blocked) return blocked;
   if (paused) return "Awaiting confirmation";
   return done ? "Transfer reported complete" : "Ready";

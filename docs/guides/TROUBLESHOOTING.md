@@ -24,6 +24,8 @@
 
 - **No connection.** Start RPI. Confirm the actual port and choose the PC interface on the same private subnet. Check isolation on guest Wi-Fi and avoid unintended VPN routes.
 - **Control succeeds but no bytes arrive.** Look for the first connection and parsed request in Activity. Check the return path to the selected PC interface. Keep firewall protections enabled and restrict any approved app access to the trusted private network.
+- **Paused transfer.** Keep Nexus and the source available, then use Resume on the same task. If the receiver rejects a control or its state is uncertain, inspect PS4 Downloads. After closing Nexus, review the queue before deciding whether to restart from byte zero.
+- **No automatic transition.** Check Auto advance, Stop After Current, queue changes and storage warnings. Use the [diagnostic guide](DIAGNOSTICS.md) to distinguish a receiver verification failure from a desktop decision.
 - **Initializing.** Classic can briefly return empty statistics. Wait for the next poll. Repeated invalid responses re-enter retry handling. For a persistent error confirm the selected profile and inspect Downloads.
 - **Package unavailable.** Check the source has not moved or changed. For SMB verify access through Windows as the same user. Slow or disconnected storage can delay operations. Re-add changed files after review.
 - **Unexpected speed or size.** PC bytes include repeated requests and range reads. Queue averages use package bytes and elapsed transfer time. Compare storage and network conditions before attributing a slowdown.

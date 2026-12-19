@@ -1,5 +1,11 @@
 # Physical validation
 
+## PKG Nexus 1.2.0
+
+The operator accepted the R4 completion implementation on rawblue33 V3.58. Six consecutive packages (three base games and three updates) completed with four pause/resume cycles, five automatic transitions, zero missing bytes, zero completion vetoes and successful HTTP drain for every session. One resumed update rebased its counters successfully. The queue ended with `no_remaining_packages`.
+
+This acceptance applies to the promoted implementation. The final packaged binary was checked locally. Classic discovery and transfers have separate earlier evidence. Native pause/resume and automatic base/update sequencing have no equivalent flatz physical confirmation. No test establishes installation or cross-launch transfer continuation.
+
 ## PKG Nexus 1.1.1
 
 The operator confirmed that the exact 1.1.1 executable passed physical regression testing and a clean Windows x64 test with WebView2 installed and no separate VC++ Redistributable. Its SHA-256 is `D7F23BCDCAE76CEC2DDE28F4271EDCB066A2EF1C1D07231E0C504F08543A1650`. The operator did not specify the Windows build, receiver version or individual regression steps. No broader Windows or receiver compatibility is inferred.

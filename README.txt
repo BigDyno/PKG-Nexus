@@ -1,4 +1,4 @@
-PKG Nexus 1.1.1
+PKG Nexus 1.2.0
 Portable Windows x64 - Stable release
 
 Send legally obtained single-file PS4 packages and homebrew to a compatible
@@ -46,14 +46,28 @@ Getting started
 5. Keep the PC, console and storage awake. A completed transfer means the
    receiver reported completion. Verify installation in PS4 Downloads.
    In manual mode verify the PS4 has finished using the file before
-   confirming the next item. Auto advance is experimental and opt-in.
+   confirming the next item. Auto advance is opt-in and waits for another
+   receiver reading and a clean connection drain. An ambiguous result can
+   still require manual review.
+
+Pause and queue recovery
+- With rawblue33 V3.58, Pause and Resume control the same live task. Keep
+  Nexus open. Classic discovery and transfers have been tested separately.
+  Native pause/resume and the enhanced base/update checks are validated
+  only on rawblue33 V3.58.
+- On reopening Nexus, restore pending packages or review uncertain rows.
+  Locate moved files when prompted. Check PS4 Downloads before choosing
+  Restart transfer. A restart submits a fresh request from the beginning
+  after you select Start. Reopening Nexus never starts a transfer.
+- A settled queue can clear automatically. Recovery cannot resume a
+  partially transferred package after the application closes.
 
 Troubleshooting and privacy
 - If the PS4 cannot download, check the selected adapter, subnet, guest
   network isolation and inbound access for the app on the trusted network.
   Keep firewall protection enabled. Never forward ports to the Internet.
 - If submission is uncertain, inspect Downloads before retrying. Cancellation
-  is best effort. Closing ends sharing and discards the queue.
+  is best effort. Closing ends sharing. A console task may still exist.
 - HTTP traffic is unencrypted. Peer checks rely on IP addresses. Use only
   trusted networks and storage. Header checks cannot verify package safety.
 - Activity shows PC events. After testing a compatible rawblue33 V3.58
@@ -61,12 +75,15 @@ Troubleshooting and privacy
   potentially private history. Only aggregate counts can be copied via the
   viewer. Inventory and receiver history are never saved by PKG Nexus.
 - Settings and logs live in %LOCALAPPDATA%\local.pkgnexus.desktop.
-  Settings contain private addresses and may contain a folder path.
-  Protocol logging is optional and resets on launch. Review logs before
-  sharing. Clipboard history may retain copied filenames and IDs.
+  Settings and queue files can contain private paths, addresses, file
+  identifiers and task information. Keep the backup private too.
+  Protocol log also enables detailed auto-advance diagnostics. Both are
+  off at launch. Up to five auto-advance logs are retained, each limited
+  to 8 MiB. Review logs before sharing. Clipboard history may retain
+  copied filenames and IDs.
 
 Transfer speed depends on source storage, network and receiver behavior.
-Use automatic progression only with independent tasks you have verified.
+Keep dependent packages in order and verify the results on the PS4.
 
 See LICENSE and licenses/ for attribution and component terms.
 PKG Nexus is independent of Sony Interactive Entertainment.

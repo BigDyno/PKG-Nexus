@@ -39,8 +39,14 @@ struct RequestCounts {
     not_found: AtomicU64,
 }
 
+type Observation = (
+    crate::Evidence,
+    Arc<std::sync::OnceLock<crate::evidence::Dispatch>>,
+);
+
 #[derive(Clone)]
 struct Share {
+    observation: Option<Observation>,
     package: Package,
     path: Arc<str>,
     bytes: Arc<AtomicU64>,
@@ -125,13 +131,21 @@ impl Server {
     }
     #[cfg(test)]
     pub async fn start(local: Ipv4Addr, peer: Ipv4Addr, package: Package) -> Result<Self> {
-        Self::listen(local, peer, package, Trace::default()).await
+        Self::listen(
+            local,
+            peer,
+            package,
+            Trace::default(),
+            crate::Evidence::default(),
+        )
+        .await
     }
     pub async fn listen(
         local: Ipv4Addr,
         peer: Ipv4Addr,
         package: Package,
         trace: Trace,
+        evidence: crate::Evidence,
     ) -> Result<Self> {
         let mut random = [0; 24];
         getrandom::fill(&mut random).map_err(|_| Fault::Internal)?;
@@ -139,11 +153,23 @@ impl Server {
         let listener = TcpListener::bind((local, 0))
             .await
             .map_err(|_| Fault::Bind)?;
+        Self::serve_bound(listener, peer, package, trace, evidence, token)
+    }
+
+    pub(crate) fn serve_bound(
+        listener: TcpListener,
+        peer: Ipv4Addr,
+        package: Package,
+        trace: Trace,
+        evidence: crate::Evidence,
+        token: String,
+    ) -> Result<Self> {
         let address = listener.local_addr().map_err(|_| Fault::Bind)?;
         let path: Arc<str> = format!("/{token}.pkg").into();
         let url = format!("http://{address}{path}");
         let bytes = Arc::new(AtomicU64::new(0));
         let counter = bytes.clone();
+        evidence.bind(bytes.clone());
         let read_failed = Arc::new(AtomicBool::new(false));
         let failed = read_failed.clone();
         let connections = Arc::new(AtomicU64::new(0));
@@ -159,10 +185,15 @@ impl Server {
                     biased;
                     _ = &mut closing => {
                         drop(listener);
-                        while clients.join_next().await.is_some(){}
+                        while let Some(result)=clients.join_next().await {
+                            if result.is_err(){evidence.lost()}
+                        }
                         return
                     },
-                    _ = clients.join_next(), if !clients.is_empty() => continue,
+                    result = clients.join_next(), if !clients.is_empty() => {
+                        if matches!(result,Some(Err(_))) { evidence.lost() }
+                        continue
+                    },
                     accepted = listener.accept() => accepted,
                 };
                 let (socket, addr) = match accepted {
@@ -182,6 +213,7 @@ impl Server {
                 }
                 let connection = accepted_count.fetch_add(1, Ordering::Relaxed) + 1;
                 if clients.len() >= CONNECTIONS {
+                    evidence.lost();
                     trace.emit(|| format!("package connection={connection} at_limit"));
                     continue;
                 }
@@ -192,7 +224,13 @@ impl Server {
                     connection,
                     bytes: activity.clone(),
                 };
+                let observation = evidence
+                    .enabled()
+                    .then(|| crate::evidence::Connection::new(evidence.clone(), activity.clone()));
                 let state = Share {
+                    observation: observation
+                        .as_ref()
+                        .map(|c| (c.evidence.clone(), c.span.clone())),
                     trace: trace.clone(),
                     connection,
                     requests: request_count.clone(),
@@ -204,6 +242,7 @@ impl Server {
                 };
                 let app = Router::new().fallback(serve).with_state(state);
                 clients.spawn(async move {
+                    let mut observation = observation;
                     let _log = log;
                     let mut builder = http1::Builder::new();
                     builder
@@ -218,7 +257,10 @@ impl Server {
                     let mut last = 0;
                     loop {
                         tokio::select! {
-                            _ = &mut conn => break,
+                            result = &mut conn => {
+                                if let Some(c)=&mut observation {c.success=result.is_ok()}
+                                break
+                            },
                             _ = time::sleep(Duration::from_secs(20)) => {
                                 let now = activity.load(Ordering::Relaxed);
                                 if now == last { break; }
@@ -293,6 +335,13 @@ async fn serve(State(share): State<Share>, req: Request) -> Response {
         share.requests.with_query.fetch_add(1, Ordering::Relaxed);
     }
     let response = package_response(&share, &req);
+    if let Some((e, span)) = &share.observation {
+        e.response(
+            response.status().as_u16(),
+            *req.method() == Method::HEAD,
+            span.get().map(|d| d.span),
+        );
+    }
     if response.status() == StatusCode::NOT_FOUND {
         share.requests.not_found.fetch_add(1, Ordering::Relaxed);
     }
@@ -371,6 +420,13 @@ fn package_response(share: &Share, req: &Request) -> Response {
     response = response.header(header::CONTENT_LENGTH, end - start + 1);
     if head {
         return response.body(Body::empty()).unwrap();
+    }
+    if let Some((e, span)) = &share.observation
+        && end
+            .checked_add(1)
+            .is_none_or(|limit| span.set(e.dispatch((start, limit))).is_err())
+    {
+        e.lost();
     }
     let chunks = stream::try_unfold((share.clone(), start), move |(s, at)| async move {
         if at > end {

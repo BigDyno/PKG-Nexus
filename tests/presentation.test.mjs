@@ -61,6 +61,9 @@ test("Selection toggles preserve previous set and receiver edits reset checks", 
 });
 test("Active, paused and uncertain states do not imply installation", () => {
   assert.equal(phase(true), "Transferring");
+  assert.equal(phase(true, undefined, false, false, "Pausing"), "Pausing");
+  assert.equal(phase(true, undefined, false, false, "Paused"), "Paused");
+  assert.equal(phase(true, undefined, false, false, "Resuming"), "Resuming");
   assert.equal(phase(false, "Outcome uncertain"), "Outcome uncertain");
   assert.equal(phase(false, undefined, true), "Awaiting confirmation");
   assert.equal(

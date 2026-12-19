@@ -1,4 +1,11 @@
 # Local toolchains, workspaces and generated output
+/scripts/local-tools.ps1
+/engine/lab/
+/engine/src/recovery_lab.rs
+/engine/src/recovery_lab/
+/docs/development/PHASE-2*.md
+/docs/development/PAUSE-RESUME-*-REVIEW.md
+/docs/development/COMPLETION-*-REVIEW.md
 /.tools/
 /artifacts/
 /desktop/gen/
