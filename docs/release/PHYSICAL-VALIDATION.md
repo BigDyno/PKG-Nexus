@@ -1,5 +1,11 @@
 # Physical validation
 
+## PKG Nexus 1.2.1 · Transfer Reliability
+
+The operator accepted the implementation on Classic before the version change. Across two batches, three base games and three updates transferred successfully, totaling approximately 20.28 GiB. The queue advanced automatically four times. One update paused and resumed on its original task, and Nexus reconciled the remaining-byte counters. The run included a 7,143,424-byte update. The operator reported zero missing bytes and zero engine vetoes of automatic advancement.
+
+The tested Windows executable was 12,368,384 bytes. Its SHA-256, recorded before rebuilding, was `8107334DE1B5F2834A6DA95D8D9B152E8ACE846D49B985EE04661BF916E71178`. These are operator-supplied observations for the accepted implementation. The RawBlue evidence below belongs to the earlier v1.2.0 R4 implementation. The newly packaged v1.2.1 executable received local automated and Windows launch tests only. Receiver completion describes transfer. Check PS4 Downloads for installation.
+
 ## PKG Nexus 1.2.0
 
 The operator accepted the R4 completion implementation on rawblue33 V3.58. Six consecutive packages (three base games and three updates) completed with four pause/resume cycles, five automatic transitions, zero missing bytes, zero completion vetoes and successful HTTP drain for every session. One resumed update rebased its counters successfully. The queue ended with `no_remaining_packages`.

@@ -1,0 +1,54 @@
+PKG Nexus v1.2.1 — Transfer Reliability
+Windows x64 local release validation, 19 December 2026
+Publication pending
+
+Build and tests
+- Repository pin Rust 1.100.1, host and target x86_64-pc-windows-msvc.
+  The workspace, Cargo and npm lockfiles, Tauri resources, UI badge and portable README identify 1.2.1.
+- npm ci --ignore-scripts, lint, 25 frontend tests and the production UI build passed.
+- cargo fmt --all -- --check and locked all-target workspace Clippy with warnings denied passed.
+- Locked workspace builds and tests passed in debug and release.
+  Debug      148 engine + 17 desktop library + 59 application = 224 passed, 0 failed.
+  Release    148 engine + 17 desktop library + 59 application = 224 passed, 0 failed.
+  The same tests ran in each profile. The two opt-in tests ran separately.
+- Windows taskbar smoke passed at 10%, 50%, 100% and clear.
+- Release loopback coverage benchmark passed with tracking disabled and enabled.
+- npm audit found zero vulnerabilities. cargo-deny 0.22.3 advisory checks passed for
+  x86_64-pc-windows-msvc and the complete lockfile.
+
+Regression coverage
+- Classic and RawBlue loopback tests covered repeated valid initialization followed by
+  progress, confirmed completion and automatic advancement. A later reset after progress
+  remained a protocol error. Malformed responses and task errors stayed protected.
+- Game/update sequences, immediate small updates, whole-file and image counters, native
+  pause/resume, remaining-byte counters, interrupted reads, missing data, cancellation,
+  Stop After Current, duplicate prevention and bounded optional diagnostics passed.
+- The desktop driver exercised five ordered rows with simulated engine reports, both
+  profiles and logging settings, queue edits, changed destinations and persistence failures.
+
+Portable validation
+- Ran scripts/portable.ps1 and scripts/verify-portable.ps1. Verified the static WebView2
+  SDK input and notices. All 281 registry archives in the MSVC build matched Cargo.lock.
+- Checked the exact 11 ZIP entries and their file hashes. Independently extracted the
+  ZIP, rehashed both manifests' entries and verified the EXE and licensing material.
+  Scans found no private build paths, private IPv4 addresses or recovery lab markers.
+- CycloneDX 1.5 schema, unique references, application digest and static loader identity
+  passed. 483 components comprise 431 Cargo entries, 51 npm entries and the static loader.
+- DUMPBIN and PE checks confirmed a versioned 1.2.1 x64 GUI image, ASLR, high-entropy
+  ASLR, relocations, DEP, approved system dependencies and no delay imports. The CFG
+  flag was clear. There were no external WebView2 loader or VC runtime imports.
+- Ran the extracted EXE alone as a standard user with a system-only PATH and fresh
+  external WebView2 profile. PKG Nexus opened with Add files enabled. Six WebView2
+  processes started. No external loader or VC redistributable was loaded in the app.
+  Normal window close returned zero and all observed WebView2 processes exited.
+
+Artifact identities
+| PKG-Nexus-v1.2.1-windows-x64.zip | 4,143,735 | D1AD7457E187C96411F6D634BFEE144DF0E002690750DBF8EDA0EACCF4FEAF20 |
+| pkg-nexus.exe inside the ZIP | 12,365,824 | 44712E93E4A42B2AEF1C0901F092DD01330B93CFD63C3F892609B393A154488F |
+| SBOM.cdx.json | 179,819 | 8E8B0D64394CE7CE8E7A633C603F0668E0ECB9F33506AA08D0E8B81A77BF1D42 |
+
+Acceptance scope
+The operator accepted the implementation on Classic before versioning. The RawBlue
+V3.58 evidence is from the earlier v1.2.0 R4 build. See ../PHYSICAL-VALIDATION.md.
+No receiver was contacted for the release build. The final EXE was tested on the build
+host only. Receiver-reported transfer completion does not establish installation.

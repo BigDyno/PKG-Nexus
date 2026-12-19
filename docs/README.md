@@ -32,6 +32,12 @@ Start with the [project README](../README.md), the [official website](https://pk
 
 ## Release records
 
+### v1.2.1 · Transfer Reliability
+
+- [Release notes](release/v1.2.1/RELEASE-NOTES.md) and [test results](release/v1.2.1/TEST-RESULTS.txt)
+- [Checksums](release/v1.2.1/SHA256SUMS.txt) and [CycloneDX inventory](release/v1.2.1/SBOM.cdx.json)
+- [Physical acceptance by build](release/PHYSICAL-VALIDATION.md) and [transfer diagnostics](guides/DIAGNOSTICS.md)
+
 ### v1.2.0
 
 - [Release notes](release/v1.2.0/RELEASE-NOTES.md) and [validation](release/v1.2.0/TEST-RESULTS.txt)

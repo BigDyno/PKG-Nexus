@@ -186,9 +186,12 @@ pub(super) async fn transfer(
     revision: u64,
     evidence: nexus_engine::Evidence,
 ) -> Report {
-    let log = shared.lock().unwrap().protocol.clone();
     let (control_tx, control_rx) = tokio::sync::mpsc::channel(4);
-    shared.lock().unwrap().control = Some(control_tx);
+    let log = {
+        let mut s = shared.lock().unwrap();
+        s.control = Some(control_tx);
+        s.protocol.clone()
+    };
     let receiver = match config.receiver(log) {
         Ok(r) => r.with_evidence(evidence),
         Err(e) => return failed(e),
@@ -277,14 +280,20 @@ pub(super) async fn drive<F, Fut>(
                 ..Report::default()
             },
         };
-        log.report = Some(report);
+        log.terminal(report);
         let (receipt, unchanged, terminal_revision) = {
             let mut s = shared.lock().unwrap();
-            log.before_finish(&s, revision, &config);
+            log.observe_queue(&s, revision, &config);
+            if s.cancel.is_none() {
+                log.note("cancelled");
+            }
+            // The accepted-task write can still be in flight. The FIFO terminal
+            // receipt below covers it before we require Storage::Ready.
             let unchanged = s.queue.revision == revision
                 && !s.confirming
                 && !s.queue.stopping
-                && s.cancel.is_some();
+                && s.cancel.is_some()
+                && s.destination_current(&config);
             let receipt = s.finish(id, report);
             (receipt, unchanged, s.queue.revision)
         };
@@ -294,27 +303,28 @@ pub(super) async fn drive<F, Fut>(
         };
         let mut s = shared.lock().unwrap();
         s.sealing = None;
-        log.after_finish(&s, terminal_revision, &config, report);
+        log.observe_queue(&s, terminal_revision, &config);
         if !durable {
             log.note("terminal_persistence_failure");
             s.persistence.fail();
             return;
         }
-        if s.closing
-            || s.confirming
-            || s.queue.revision != terminal_revision
-            || s.persistence.status() != Storage::Ready
-        {
+        if s.persistence.status() != Storage::Ready {
+            log.note("storage_not_ready");
             return;
         }
-        if unchanged
+        if s.closing || s.confirming || s.queue.revision != terminal_revision {
+            return;
+        }
+        let next = s.queue.next_pending();
+        if next.is_none() {
+            log.note("no_remaining_packages");
+        } else if next.is_some_and(|id| s.retry_authorized.contains(&id)) {
+            log.note("reviewed_retry");
+        } else if unchanged
             && config.automatic
             && s.prefs.settings.automatic
             && s.destination_current(&config)
-            && !s
-                .queue
-                .next_pending()
-                .is_some_and(|id| s.retry_authorized.contains(&id))
             && s.queue.can_advance(report)
         {
             let Ok(next) = s.begin(config, terminal_revision, true) else {

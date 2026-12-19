@@ -75,15 +75,13 @@ The [flatZ handler](https://github.com/flatz/ps4_remote_pkg_installer/blob/maste
 
 In manual mode at 100%, the server allows one second for late callbacks, closes admission, then waits at most four seconds for already accepted requests. Expiry aborts the server and produces an uncertain outcome. A clean drain yields **Transfer reported complete**. These time bounds limit resource use and do not establish console finality. If another item is pending, **Confirm & continue** requires an operator check. The old URL expires even if confirmation is delayed. A five-second rolling rate uses HTTP body bytes, separate from receiver totals.
 
-### Automatic progression in v1.2.0
+### Automatic progression in v1.2.1
 
-[PS Package Pusher](https://github.com/pinkyBOZZ/PS-Package-Pusher) describes a queue with progress polling and error handling. [Loopayeh](https://github.com/Loopayeh/pkg-sender) describes serial PS4 submissions. Neither description establishes a reliable V3.58 URL-release signal. The flatZ response and available V3.58 evidence support transfer accounting only. The following timing and policy are local experimental choices.
+Manual confirmation remains the default. With automatic progression enabled, both profiles require two consistent, complete, error-free readings of the accepted task, four seconds apart. This includes a small package that finishes immediately. The counters can cover the whole file, a validated update image or the remainder after resume. A lower reading returns to tracking and blocks automatic progression. Receiver versions, status words and intermediate progress readings are unnecessary.
 
-Manual confirmation remains the default. Opt-in progression polls the same task again after four seconds. A lower reading returns to tracking. Missing verification, a receiver error, a local 404 or a failed drain stops progression. The general path checks exact full-file counters twice and sufficient aggregate HTTP production.
+The listener stays available for confirmation and drains before handoff. A bounded union tracks the file ranges produced across connections. Repeated requests cannot hide missing bytes. Request order, overlaps and early disconnects alone do not veto progression. Missing data, file errors, unreliable accounting and drain failure block handoff. Gross HTTP counts remain separate from receiver progress.
 
-Only a confirmed rawblue33 V3.58 session uses the enhanced decision. Receiver counters must match the authorized file, a validated update image or a corroborated remainder. Separate bounded interval unions track unique production and clean or interrupted responses by live segment. Retries cover their actual ranges. A retained prefix requires a controlled pause, supported prior production and a matching restart. A revised total must identify the same file position. The frozen sample can lag. No post-terminal body production is allowed. Ambiguous state words can require up to two extra delayed reads. Unresolved gaps, contradictory data and accounting exhaustion prevent advancement even with diagnostics off.
-
-Pause and Resume post `pause_task` and `resume_task` for the active task. They retain the listener and open source during the live session. No restart credentials are saved. Support is established by operation and is physically verified on rawblue33 V3.58.
+Live controls post `pause_task` and `resume_task` for the accepted task and keep the listener and source open. An acknowledged resume allows cumulative progress or a new remaining length consistent with the pause point. An unresolved command prevents automatic handoff. Closing Nexus ends this session.
 
 The desktop durably records intent before submission, tracks acceptance and waits for a terminal storage acknowledgment before reserving a successor. Revision, destination, mode, stopping, cancellation, unresolved outcomes and retry permissions are checked independently of engine eligibility. A stale cancel command cannot affect the next row.
 
@@ -105,24 +103,24 @@ Reviewed public snapshots on 2026-12-12. Links pin the GitHub trees examined. No
 
 ## Compatibility matrix
 
-Version 1.2.0 retains the static WebView2 loader. See the [physical record](../release/PHYSICAL-VALIDATION.md) for the tested queue and receiver boundaries.
+Version 1.2.1 retains the static WebView2 loader. See the [physical record](../release/PHYSICAL-VALIDATION.md) for the tested queue and receiver boundaries.
 
 The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/README) and [handler table](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/server.c) establish the classic POST operations. The [3.58 captures](https://github.com/pinkyBOZZ/PS-Package-Pusher/tree/b33b3267fa4eada7c999510e42b3b7effb0b644c/tests/fixtures/rpi-3.58) provide independent evidence for the lookup and progress fields. The operator confirmed a single v0.1.2 transfer on V3.58. The operator also confirmed automatic progression through two packages on v0.2.1.
 
 | Receiver | PKG Nexus profile | Port | Evidence |
 | --- | --- | --- | --- |
-| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Discovery and transfers tested. Six-row queue, native pause/resume and automatic progression through games and updates physically validated. |
-| flatz v1.02 | Classic | 12800 | Earlier PS4 Pro discovery and transfer tests. Whole-file progression checks only. Native pause/resume and unattended update sequencing unverified. |
+| rawblue33 V3.58 | rawblue33 | 12801 | Earlier v1.2.0 R4 physical run with six transfers, five automatic transitions and four live pause/resume cycles. |
+| flatz Classic | Classic | 12800 | Before the version change, the operator transferred six packages, advanced automatically four times and paused and resumed one update. Earlier PS4 Pro tests identified flatz v1.02. |
 | rawblue33 V3.53 | rawblue33 | 12801 is the profile default. Verify on receiver. | Hardware unverified. |
 | Other versions and forks | As applicable | Verify on receiver | Unverified. |
 
 [rawblue33 releases](https://codeberg.org/rawblue33/Remote-PKG-Installer-v3.53/releases) lists V3.58 under the V3.53 project name. [flatz source](https://github.com/flatz/ps4_remote_pkg_installer) is the developer repository. [PKG-Zone](https://pkg-zone.com/details/FLTZ00003) is a third-party listing for Remote PKG Installer v1.02 (FLTZ00003). Obtain the receiver separately. Neither receiver is bundled.
 
-Profile labels and editable defaults come from ui/main.tsx. During manual tests and transfer preflight only rawblue33 attempts the optional status GET. Classic uses the POST family and accepts string booleans and legacy bare hexadecimal numbers. The startup exception is limited to the first Classic poll. See [physical evidence](../release/PHYSICAL-VALIDATION.md).
+The profiles share the RPI transfer operations. A manual RawBlue connection test can also probe status for optional capabilities. Transfer preflight uses the application lookup. Classic can omit a percentage and return bare hexadecimal numbers. See [physical evidence](../release/PHYSICAL-VALIDATION.md).
 
 `Profile` controls optional probing, with defaults editable in the UI. Every request uses a numeric address. UI strings come from the application. Only validated numeric version, task and progress fields and error codes cross from RPI. The following operations are sequential.
 
-1. Test and preflight POST `/api/is_exists` with a fixed valid-shaped title ID `CUSA00001`. Require success and a boolean or boolean string. This discloses no selection. Optionally read status and accept numeric `version` or `rpi_version`.
+1. Test and preflight POST `/api/is_exists` with a fixed valid-shaped title ID `CUSA00001`. Require success and a boolean or boolean string. This discloses no selection. Manual connection tests can also read status and accept numeric `version` or `rpi_version`.
 2. Bind the server, then POST `/api/install` with `type=direct` and a single URL in `packages`. Accept a successful nonnegative task ID. Never automatically resubmit. Any ambiguous result revokes the URL.
 3. POST `/api/get_task_progress` with that task ID. Prefer transferred and total byte pairs, then numeric `progress_percent`. ETA uses reported remaining seconds. Poll about once per second and back off to 2, 4, 8 and 16 seconds after failures. Existing HTTP clients and new ranges remain possible while polling recovers. A console task error ends sharing. Completion is a receiver report, not independent verification of installation.
 4. Cancellation drops the server and attempts POST `/api/stop_task` if the task ID is known. There is no deletion or unregistration. A missing reply or in-flight submission leaves the remote outcome uncertain.
@@ -151,9 +149,7 @@ A successful manual test or the first Submitting report after receiver preflight
 
 The operator physically tested flatz Remote Package Installer v1.02 on a PS4 Pro using Classic on port 12800 with PKG Nexus v1.0.0-rc.1. Two base-game and update queues transferred successfully with automatic advancement. In the latest run the base package was 3.46 GiB and averaged 83.41 MiB/s. The queue averaged 79.23 MiB/s with 2/2 transferred, 241 HTTP requests, zero HTTP 404s and no final transfer faults. These are reported transfer observations, not installation confirmation or an rc.2 hardware run.
 
-Classic v1.02 can return a successful first task poll with explicit zero error, all four length and transferred counters zero, both remaining-time fields equal to 4294967295 and no percentage or alternate size counters. Only this shape on the first poll after an accepted Classic submission gets the informational Initializing stage. No bit mask is required. The trace keeps the sanitized numeric fields and reports result=Initializing. The response provides no progress or evidence of completion.
-
-The next check uses the existing two-second delay. A repeated placeholder or malformed poll follows the existing protocol retry path with capped backoff and unchanged inactivity and session deadlines. Nonzero task errors retain priority. Initialization during automatic verification cannot advance the queue. An explicit zero total cannot establish 100% via a conflicting percentage. rawblue33 V3.58 remains recommended and can report a valid explicit 0% while waiting for counters.
+Both profiles can repeat a valid zero-counter initialization reply until the first progress observation. Poll delays rise from two to sixteen seconds without refreshing the inactivity deadline. A return to this state after progress is a protocol error. See [initialization handling](../guides/DIAGNOSTICS.md#initializing-transfer-statistics).
 
 ## Physical V3.58 observation
 

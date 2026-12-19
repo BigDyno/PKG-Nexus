@@ -66,13 +66,20 @@ fn patch_layout_is_checked_against_file_and_mount() {
 // Replay the production connection finalizer, without allocating multi-GiB bodies.
 #[test]
 fn both_physical_shapes_require_complete_independent_evidence() {
-    for ((size, offset), [initial, terminal, bits], eligible) in [
-        (A, [522, 526, 531], true),
-        (B, [522, 526, 526], true),
-        (A, LATEST, true),
-        (B, [0x0723_020a, 0x7813_020e, 0x7813_020e], true),
-        (A, [121, 765, 765], true),
-        (A, [121, 121, 121], false),
+    replay_coverage(Profile::Rawblue);
+    replay_coverage(Profile::Classic);
+}
+
+fn replay_coverage(profile: Profile) {
+    let sample =
+        |n, bits| crate::rpi::decode(progress_wire(profile, sample(n, bits)).as_bytes()).unwrap();
+    for ((size, offset), [initial, terminal, bits]) in [
+        (A, [522, 526, 531]),
+        (B, [522, 526, 526]),
+        (A, LATEST),
+        (B, [0x0723_020a, 0x7813_020e, 0x7813_020e]),
+        (A, [121, 765, 765]),
+        (A, [121, 121, 121]),
     ] {
         let image = size - offset;
         for case in [
@@ -88,18 +95,18 @@ fn both_physical_shapes_require_complete_independent_evidence() {
             "regression",
             "late",
             "callback_error",
-            "missing_tracking",
+            "immediate",
             "probe_masked_gap",
             "missing_promotion",
         ] {
-            let mut e = Evidence::default();
-            assert!(e.track_patch(size, offset));
+            let mut e = Evidence::new(size);
+            e.begin_transfer(size, offset);
             e.expect_task(7);
             let bytes = Arc::new(AtomicU64::new(0));
             e.bind(bytes.clone());
             let response = |start, end, n, ok| {
                 let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(n)));
-                assert!(c.span.set(e.dispatch((start, end))).is_ok());
+                assert!(c.span.set((start, end)).is_ok());
                 e.response(
                     if start == 0 { 200 } else { 206 },
                     false,
@@ -108,7 +115,7 @@ fn both_physical_shapes_require_complete_independent_evidence() {
                 bytes.fetch_add(n, Ordering::Relaxed);
                 c.success = ok;
             };
-            if case != "missing_tracking" {
+            if case != "immediate" {
                 e.poll(&sample(0, initial))
             }
             if case != "no_prefix" {
@@ -116,7 +123,7 @@ fn both_physical_shapes_require_complete_independent_evidence() {
             }
             let preliminary = [12416, 13648].map(|start| {
                 let c = Connection::new(e.clone(), Arc::new(AtomicU64::new(786432)));
-                assert!(c.span.set(e.dispatch((start, size))).is_ok());
+                assert!(c.span.set((start, size)).is_ok());
                 bytes.fetch_add(786432, Ordering::Relaxed);
                 c
             });
@@ -154,7 +161,7 @@ fn both_physical_shapes_require_complete_independent_evidence() {
             };
             let first = sample(n, terminal);
             e.poll(&first);
-            e.terminal(Progress::parse(&first).unwrap());
+            e.terminal();
             let before = e.polls();
             let mut second = sample(n, if case == "unknown_state" { 403 } else { bits });
             if case == "alias" {
@@ -166,8 +173,16 @@ fn both_physical_shapes_require_complete_independent_evidence() {
                 response(mid, size, size - mid, true)
             }
             assert_eq!(
-                e.verified_complete(bytes.load(Ordering::Relaxed)),
-                case == "ok" && eligible,
+                e.verified_complete(),
+                matches!(
+                    case,
+                    "ok" | "immediate"
+                        | "unknown_state"
+                        | "truncated"
+                        | "late"
+                        | "probe_masked_gap"
+                        | "callback_error"
+                ),
                 "{case} {size} {bits}"
             );
             if case == "ok" && initial == LATEST[0] {
@@ -209,21 +224,21 @@ fn preliminary_zero_length_observations_and_negative_controls() {
         })
     }
 
-    fn setup((size, offset): (u64, u64)) -> (Evidence, Arc<AtomicU64>) {
-        let mut e = Evidence::default();
-        assert!(e.track_patch(size, offset));
+    fn setup((size, offset): (u64, u64)) -> Evidence {
+        let mut e = Evidence::new(size);
+        e.begin_transfer(size, offset);
         e.expect_task(7);
         let bytes = Arc::new(AtomicU64::new(0));
         e.bind(bytes.clone());
         for (start, end) in [(0, offset), (offset, size)] {
             let n = end - start;
             let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(n)));
-            assert!(c.span.set(e.dispatch((start, end))).is_ok());
+            assert!(c.span.set((start, end)).is_ok());
             e.response(206, false, Some((start, end)));
             bytes.fetch_add(n, Ordering::Relaxed);
             c.success = true;
         }
-        (e, bytes)
+        e
     }
 
     // Both physical initialization observations followed by valid progress and
@@ -237,7 +252,7 @@ fn preliminary_zero_length_observations_and_negative_controls() {
         (B, 3_473_408, Some(34_275_328), [526, 526]),
     ] {
         let image = size - offset;
-        let (e, bytes) = setup((size, offset));
+        let e = setup((size, offset));
         if (size, offset) == B {
             let first_zero = progress_sample(0, 0, 0, 522, u64::from(u32::MAX));
             e.poll(&first_zero);
@@ -255,7 +270,7 @@ fn preliminary_zero_length_observations_and_negative_controls() {
         assert!(after_init.contains("tracking=true"), "{after_init}");
 
         // Preliminary observation alone must never authorize completion.
-        assert!(!e.verified_complete(bytes.load(Ordering::Relaxed)));
+        assert!(!e.verified_complete());
 
         if let Some(transferred) = established {
             let pct = transferred * 100 / image;
@@ -265,34 +280,30 @@ fn preliminary_zero_length_observations_and_negative_controls() {
             let after_est = e.summary(true, None);
             assert!(after_est.contains("inconsistent=false"), "{after_est}");
             assert!(after_est.contains("regressions=0"), "{after_est}");
-            assert!(!e.verified_complete(bytes.load(Ordering::Relaxed)));
+            assert!(!e.verified_complete());
         }
 
         let terminal = progress_sample(image, image, 100, terminal_bits, 0);
         e.poll(&terminal);
-        e.terminal(Progress::parse(&terminal).unwrap());
+        e.terminal();
         let before = e.polls();
         let confirm = progress_sample(image, image, 100, confirm_bits, 0);
         e.poll(&confirm);
         e.confirmation(before, Some(Progress::parse(&confirm).unwrap()));
-        assert!(
-            e.verified_complete(bytes.load(Ordering::Relaxed)),
-            "{}",
-            e.summary(true, None)
-        );
+        assert!(e.verified_complete(), "{}", e.summary(true, None));
     }
 
     // Preliminary observation explicitly fed to terminal/confirmation cannot complete.
     {
-        let (e, bytes) = setup(A);
+        let e = setup(A);
         let init = progress_sample(3_080_192, 0, 0, 522, u64::from(u32::MAX));
         let parsed = Progress::parse(&init).unwrap();
         e.poll(&init);
-        e.terminal(parsed);
+        e.terminal();
         let before = e.polls();
         e.poll(&init);
         e.confirmation(before, Some(parsed));
-        assert!(!e.verified_complete(bytes.load(Ordering::Relaxed)));
+        assert!(!e.verified_complete());
     }
 
     // Negative controls covering malformed initialization, zero-length completion,
@@ -310,7 +321,6 @@ fn preliminary_zero_length_observations_and_negative_controls() {
         "alias_mismatch_length",
         "alias_mismatch_total_size",
         "init_error",
-        "init_missing_bits",
         "init_wrong_task",
         "return_to_zero_after_established",
         "return_to_zero_zero_after_established",
@@ -319,7 +329,7 @@ fn preliminary_zero_length_observations_and_negative_controls() {
         "received_gt_established_total",
         "missing_terminal_evidence",
     ] {
-        let (e, bytes) = setup(A);
+        let e = setup(A);
         let mut init = progress_sample(3_080_192, 0, 0, 522, u64::from(u32::MAX));
         match case {
             "exceeds_promotion_bound" => {
@@ -349,9 +359,6 @@ fn preliminary_zero_length_observations_and_negative_controls() {
             }
             "init_error" => {
                 init["error"] = json!(-8);
-            }
-            "init_missing_bits" => {
-                init["bits"] = Value::Null;
             }
             "init_wrong_task" => {
                 init["task_id"] = json!(99);
@@ -386,21 +393,17 @@ fn preliminary_zero_length_observations_and_negative_controls() {
         if case != "missing_terminal_evidence" {
             let terminal = progress_sample(image, image, 100, 526, 0);
             e.poll(&terminal);
-            e.terminal(Progress::parse(&terminal).unwrap());
+            e.terminal();
             let before = e.polls();
             e.poll(&terminal);
             e.confirmation(before, Some(Progress::parse(&terminal).unwrap()));
         }
-        assert!(
-            !e.verified_complete(bytes.load(Ordering::Relaxed)),
-            "{case}: {}",
-            e.summary(true, None)
-        );
+        assert!(!e.verified_complete(), "{case}: {}", e.summary(true, None));
     }
 }
 
 #[test]
-fn complete_union_cannot_hide_an_intermediate_phase_or_conflicting_task() {
+fn task_errors_and_contradictory_counters_block_but_auxiliary_fields_do_not() {
     let (size, offset) = A;
     let image = size - offset;
     for case in [
@@ -412,6 +415,9 @@ fn complete_union_cannot_hide_an_intermediate_phase_or_conflicting_task() {
         "missing_error",
         "preparing",
         "local_copy",
+        "no_second_poll",
+        "conflicting_percent",
+        "zero_index",
         "multiple_items",
         "eta",
         "missing_bits",
@@ -421,15 +427,15 @@ fn complete_union_cannot_hide_an_intermediate_phase_or_conflicting_task() {
         "during_drain",
         "late_image",
     ] {
-        let mut e = Evidence::default();
-        assert!(e.track_patch(size, offset));
+        let mut e = Evidence::new(size);
+        e.begin_transfer(size, offset);
         e.expect_task(7);
         let bytes = Arc::new(AtomicU64::new(0));
         e.bind(bytes.clone());
         let send = |start, end| {
             let n = end - start;
             let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(n)));
-            assert!(c.span.set(e.dispatch((start, end))).is_ok());
+            assert!(c.span.set((start, end)).is_ok());
             e.response(206, false, Some((start, end)));
             bytes.fetch_add(n, Ordering::Relaxed);
             c.success = true;
@@ -445,9 +451,8 @@ fn complete_union_cannot_hide_an_intermediate_phase_or_conflicting_task() {
         }
         let mut first = sample(image, LATEST[1]);
         first["task_id"] = json!(7);
-        let parsed = Progress::parse(&first).unwrap();
         e.poll(&first);
-        e.terminal(parsed);
+        e.terminal();
         let before = e.polls();
         let mut second = first;
         match case {
@@ -458,6 +463,8 @@ fn complete_union_cannot_hide_an_intermediate_phase_or_conflicting_task() {
             "missing_error" => second["error"] = Value::Null,
             "preparing" => second["preparing_percent"] = json!(99),
             "local_copy" => second["local_copy_percent"] = json!(99),
+            "conflicting_percent" => second["progress_percent"] = json!(99.5),
+            "zero_index" => second["num_index"] = json!(0),
             "multiple_items" => second["num_total"] = json!(2),
             "eta" => second["rest_sec_total"] = json!(1),
             "missing_bits" => second["bits"] = Value::Null,
@@ -465,28 +472,39 @@ fn complete_union_cannot_hide_an_intermediate_phase_or_conflicting_task() {
             "more_data" | "late_image" => send(offset, size),
             _ => {}
         }
-        e.poll(&second);
+        if case != "no_second_poll" {
+            e.poll(&second);
+        }
         e.confirmation(before, Progress::parse(&second).ok());
         if case == "during_drain" {
             send(offset, size);
         }
         assert_eq!(
-            e.verified_complete(bytes.load(Ordering::Relaxed)),
-            case == "ok",
+            e.verified_complete(),
+            matches!(
+                case,
+                "ok" | "wrong_hex"
+                    | "zero_index"
+                    | "preparing"
+                    | "local_copy"
+                    | "eta"
+                    | "missing_bits"
+                    | "returned_to_tracking"
+                    | "more_data"
+                    | "during_drain"
+                    | "late_image"
+            ),
             "{case}"
         );
-        if matches!(case, "more_data" | "during_drain" | "late_image") {
-            assert!(e.summary(true, None).contains("post_terminal_activity"));
-        }
     }
 }
 
 async fn session(diagnostics: bool, auto: bool, version: &'static str, error: bool) -> Report {
     let (_d, p) = patch(A, 0x62300000);
     let words: &'static [u32] = if error {
-        &[522, 522, 526, 0]
+        &[522, 522, 0]
     } else {
-        &[522, 522, 526, 531]
+        &[522, 522, 531]
     };
     execute(p, diagnostics, auto, version, words, false).await
 }
@@ -498,7 +516,13 @@ async fn execute(
     words: &'static [u32],
     repeat: bool,
 ) -> Report {
+    let profile = if version == "classic" {
+        Profile::Classic
+    } else {
+        Profile::Rawblue
+    };
     let base = p.patch_offset().is_none();
+    let immediate = words.len() == 2;
     let size = p.metadata().size;
     let offset = p.patch_offset().unwrap_or(A.1);
     let listener = TcpListener::bind((HOST, 0)).await.unwrap();
@@ -559,12 +583,15 @@ async fn execute(
                 assert_eq!(data.len() as u64, size - offset);
             }
             let bits = words[i as usize];
-            Json(match i {
-                0 => sample(0, bits),
-                _ if bits == 0 => json!({"status":"success","error":-8}),
-                _ if base => sample(size, bits),
-                _ => sample(size - offset, bits),
-            })
+            progress_wire(
+                profile,
+                match i {
+                    0 if !immediate => sample(0, bits),
+                    _ if bits == 0 => json!({"status":"success","error":-8}),
+                    _ if base => sample(size, bits),
+                    _ => sample(size - offset, bits),
+                },
+            )
         }
     });
     let app = Router::new()
@@ -579,11 +606,14 @@ async fn execute(
     let mut r = Receiver::build(
         HOST,
         SocketAddrV4::new(HOST, port),
-        Profile::Rawblue,
+        profile,
         Duration::from_secs(5),
     )
     .unwrap()
     .with_automatic(auto);
+    if version == "3.59" {
+        assert_eq!(r.probe().await.unwrap().version.as_deref(), Some(version));
+    }
     let e = Evidence::new(size);
     if diagnostics {
         r = r.with_evidence(e.clone()).with_diagnostics(|_| {})
@@ -606,13 +636,7 @@ async fn execute(
     assert_eq!(installs.load(Ordering::Relaxed), 1);
     assert_eq!(
         polls.load(Ordering::Relaxed),
-        if !auto {
-            2
-        } else if base || version != "3.58" {
-            3
-        } else {
-            words.len() as u64
-        }
+        if !auto { 2 } else { words.len() as u64 }
     );
     if diagnostics && report.advance && !base {
         assert!(e.summary(auto, Some(report)).contains("accepted=true"))
@@ -621,31 +645,31 @@ async fn execute(
 }
 
 #[tokio::test]
-async fn stuck_522_stays_manual() {
+async fn unchanged_status_word_never_vetoes_exact_completion() {
     let (_d, p) = patch(A, 0x62300000);
-    let r = execute(p, true, true, "3.58", &[522; 5], false).await;
+    let r = execute(p, true, true, "3.58", &[522; 3], false).await;
     assert_eq!(r.stage, Stage::ReportedComplete);
-    assert!(!r.advance);
+    assert!(r.advance);
 }
 
 #[tokio::test]
-async fn intermediate_activity_blocks_advance_even_with_two_matching_terminal_reports() {
+async fn repeat_between_complete_polls_does_not_block_handoff() {
     let (_d, p) = patch(A, 0x62300000);
     let r = execute(p, false, true, "3.58", &LATEST, true).await;
     assert_eq!(r.stage, Stage::ReportedComplete);
     assert_eq!(r.served, A.0 + (A.0 - A.1));
-    assert!(!r.advance);
+    assert!(r.advance);
 }
 
 #[tokio::test]
-async fn varying_words_require_a_stable_pair_and_work_without_logging() {
+async fn varying_terminal_words_need_only_two_exact_observations() {
     let (_d, p) = patch(A, 0x62300000);
     let r = execute(
         p,
         false,
         true,
         "3.58",
-        &[0x2040_020a, 0x1140_020e, 0x2140_020e, 0x2140_020e],
+        &[0x2040_020a, 0x1140_020e, 0x2140_020e],
         false,
     )
     .await;
@@ -654,15 +678,27 @@ async fn varying_words_require_a_stable_pair_and_work_without_logging() {
 
 #[tokio::test]
 async fn five_rows_two_transitional_updates() {
-    five_rows(&[522, 522, 526, 526], &[522, 522, 526, 531]).await;
+    five_rows("3.58", &[522, 522, 526], &[522, 522, 531]).await;
 }
 
 #[tokio::test]
 async fn five_rows_with_physical_receiver_sequences() {
-    five_rows(&LATEST, &[522, 526, 526]).await;
+    five_rows("3.58", &LATEST, &[522, 526, 526]).await;
 }
 
-async fn five_rows(update_a: &'static [u32], update_b: &'static [u32]) {
+#[tokio::test]
+async fn classic_five_rows_and_manual_or_delayed_error() {
+    let (_d, p) = patch(A, 0x62300000);
+    let (_, manual, late) = tokio::join!(
+        five_rows("classic", &LATEST, &[121, 765, 765]),
+        session(false, false, "classic", false),
+        execute(p, true, true, "classic", &[121, 765, 0], false)
+    );
+    assert!(!manual.advance && !late.advance);
+    assert!(matches!(late.fault, Some(Fault::ConsoleError(_))));
+}
+
+async fn five_rows(version: &'static str, update_a: &'static [u32], update_b: &'static [u32]) {
     let mut q = crate::queue::Queue::default();
     let mut dirs = Vec::new();
     for i in 0..5 {
@@ -678,14 +714,24 @@ async fn five_rows(update_a: &'static [u32], update_b: &'static [u32]) {
         .unwrap();
         dirs.push(d);
     }
-    for i in 0..5 {
-        let p = q.begin(q.revision, i != 0).unwrap().reopen().unwrap();
+    for (i, dir) in dirs.iter().enumerate() {
+        let row = q.begin(q.revision, i != 0).unwrap();
+        assert_eq!(row.source_path(), dir.path().join("example.PKG"));
+        let p = row.reopen().unwrap();
+        assert_eq!(
+            p.patch_offset(),
+            match i {
+                1 => Some(A.1),
+                3 => Some(B.1),
+                _ => None,
+            }
+        );
         let words: &'static [u32] = match i {
             1 => update_a,
             3 => update_b,
             _ => &[394, 398, 403],
         };
-        let r = execute(p, i < 2, true, "3.58", words, false).await;
+        let r = execute(p, i < 2, true, version, words, false).await;
         q.update(r);
         assert_eq!(q.can_advance(r), i < 4);
     }
@@ -705,12 +751,99 @@ async fn verified_update_with_and_without_diagnostics() {
 }
 
 #[tokio::test]
-async fn manual_unknown_and_delayed_error_still_stop() {
-    let (manual, unknown, late) = tokio::join!(
+async fn compatible_newer_version_advances_but_manual_and_delayed_error_stop() {
+    let (manual, newer, late) = tokio::join!(
         session(false, false, "3.58", false),
         session(true, true, "3.59", false),
         session(false, true, "3.58", true)
     );
-    assert!(!manual.advance && !unknown.advance && !late.advance);
+    assert!(!manual.advance && newer.advance && !late.advance);
     assert!(matches!(late.fault, Some(Fault::ConsoleError(_))));
+}
+
+#[tokio::test]
+async fn small_update_complete_at_first_poll_still_needs_delayed_confirmation() {
+    async fn run_case(version: &'static str, diagnostics: bool, error: bool) {
+        let (_dir, p) = patch((65536, 16384), 0x62300000);
+        assert_eq!(p.patch_offset(), Some(16384));
+        let words: &'static [u32] = if error { &[77, 0] } else { &[77, 77] };
+        let report = execute(p, diagnostics, true, version, words, false).await;
+        assert_eq!(report.advance, !error);
+        if error {
+            assert!(matches!(report.fault, Some(Fault::ConsoleError(_))));
+        }
+    }
+    tokio::join!(
+        run_case("classic", true, false),
+        run_case("classic", false, false),
+        run_case("3.59", false, false),
+        run_case("3.59", true, false),
+        run_case("3.59", true, true),
+        run_case("classic", true, true)
+    );
+}
+
+#[test]
+fn first_positive_length_selects_patch_coordinates_once() {
+    for profile in [Profile::Classic, Profile::Rawblue] {
+        for case in [
+            "whole",
+            "image",
+            "switched",
+            "repeated_prefix",
+            "wrong_alias",
+            "missing_error",
+        ] {
+            let (size, offset) = A;
+            let mut e = Evidence::default();
+            e.begin_transfer(size, offset);
+            e.expect_task(7);
+            let bytes = Arc::new(AtomicU64::new(0));
+            e.bind(bytes.clone());
+            for _ in 0..2 {
+                let end = if case == "repeated_prefix" {
+                    size / 2
+                } else {
+                    size
+                };
+                let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(end)));
+                assert!(c.span.set((0, end)).is_ok());
+                e.response(206, false, Some((0, end)));
+                bytes.fetch_add(end, Ordering::Relaxed);
+                c.success = true;
+                if case != "repeated_prefix" {
+                    break;
+                }
+            }
+            let poll =
+                |n| crate::rpi::decode(progress_wire(profile, sample(n, 99)).as_bytes()).unwrap();
+            let first = poll(if matches!(case, "image" | "switched") {
+                size - offset
+            } else {
+                size
+            });
+            e.poll(&first);
+            e.terminal();
+            let before = e.polls();
+            let mut second = if case == "switched" {
+                poll(size)
+            } else {
+                first
+            };
+            if case == "wrong_alias" {
+                second["length_hex"] = json!("01");
+            }
+            if case == "missing_error" {
+                second.as_object_mut().unwrap().remove("error");
+            }
+            e.poll(&second);
+            e.confirmation(before, Some(Progress::parse(&second).unwrap()));
+            // A complete GET supports either coordinate system, never a mid-task switch.
+            assert_eq!(
+                e.verified_complete(),
+                matches!(case, "whole" | "image"),
+                "{case}"
+            );
+        }
+    }
 }

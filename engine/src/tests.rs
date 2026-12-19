@@ -651,3 +651,40 @@ async fn pending_submission_streams_but_does_not_imply_completion() {
     .unwrap();
     assert_eq!(last, Some(Fault::CancelUnconfirmed));
 }
+
+// flatz server.c emits unquoted hexadecimal words and byte counts.
+fn progress_wire(profile: Profile, mut v: Value) -> String {
+    if profile == Profile::Rawblue || v.get("length_total").is_none() {
+        return v.to_string();
+    }
+    let obj = v.as_object_mut().unwrap();
+    for name in ["total", "transferred_bytes", "progress_percent"] {
+        obj.remove(name);
+    }
+    if obj["length_total"] == 0 {
+        obj.insert("rest_sec".into(), json!(u32::MAX));
+        obj.insert("rest_sec_total".into(), json!(u32::MAX));
+    }
+    for name in [
+        "length",
+        "transferred",
+        "length_total",
+        "transferred_total",
+        "bits",
+    ] {
+        obj.insert(
+            name.into(),
+            json!(format!("0x{:X}", obj[name].as_u64().unwrap())),
+        );
+    }
+    let mut wire = v.to_string();
+    for value in v
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|v| v.as_str().is_some_and(|s| s.starts_with("0x")))
+    {
+        wire = wire.replace(&value.to_string(), value.as_str().unwrap());
+    }
+    wire
+}

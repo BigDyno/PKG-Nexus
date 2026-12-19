@@ -31,9 +31,9 @@ For receiver profiles, sources and network checks see [Troubleshooting](TROUBLES
 
 ## Initializing transfer statistics
 
-Classic v1.02 can return a successful first task poll with explicit zero error, all four length and transferred counters zero, both remaining-time fields equal to 4294967295 and no percentage or alternate size counters. Only this shape on the first poll after an accepted Classic submission gets the informational Initializing stage. No bit mask is required. The trace keeps the sanitized numeric fields and reports result=Initializing. The response provides no progress or evidence of completion.
+Classic and RawBlue can report **Initializing** on successive polls until the first progress observation. The reply must indicate success and zero error, with all four length and transferred counters zero, both remaining-time fields equal to 4294967295 and no percentage or alternate size counters. No bit mask is required. The trace records the sanitized numeric fields and `result=Initializing`. These replies provide no evidence of completion.
 
-The next check uses the existing two-second delay. A repeated placeholder or malformed poll follows the existing protocol retry path with capped backoff and unchanged inactivity and session deadlines. Nonzero task errors retain priority. Initialization during automatic verification cannot advance the queue. An explicit zero total cannot establish 100% via a conflicting percentage. rawblue33 V3.58 remains recommended and can report a valid explicit 0% while waiting for counters.
+Nexus waits 2, 4, 8 and then at most 16 seconds between initialization polls. These replies do not refresh the inactivity deadline or block later automatic advancement. Once progress has been observed, a return to this placeholder is a protocol error. Malformed replies and receiver errors retain their existing handling. An explicit zero total cannot establish 100% via a conflicting percentage. RawBlue can report explicit 0% as progress.
 
 The Activity headline follows the live retry, blocked outcome or latest event. Once progress recovers, expand Activity to review earlier warnings. The final transferred count excludes skipped rows, which are listed separately. Check installation on PS4.
 
@@ -93,7 +93,9 @@ The [rawblue33 V3.58 release notes](https://codeberg.org/rawblue33/Remote-PKG-In
 
 A changed, inaccessible or malformed file fails revalidation before submission. Add the file again only after checking it. A missing submission reply, an unconfirmed stop or a request drain timeout requires checking the console. Never infer installation from the progress counter. Retry requeues a single entry for a separate Start. Skip leaves it out. Both operations are local. Credentials, settings, filenames and scan paths do not belong in diagnostic reports.
 
-With **Auto advance** enabled, compare the receiver's complete reports, HTTP coverage and drain. On confirmed rawblue33 V3.58 an update can report its image length and a resumed task can report the remainder. Raw and logical counts can therefore differ. A repeated request increases PC bytes without increasing unique coverage. Ambiguous reports may require more delayed reads. Installation must be checked independently.
+With **Auto advance** enabled, Nexus checks the same task again four seconds after its first complete report. Compare the two replies for zero error and consistent, complete counters. Both profiles can report the whole package, a validated update image or a remaining length after an acknowledged resume. Raw and logical counts may differ. No status word change or intermediate reading is required.
+
+Check `drain`, `unique` and `missing` for delivery problems. Nexus combines the file bytes produced across requests. Interrupted reads count only up to the bytes produced. Repeated or overlapping reads can increase PC bytes but cannot fill a gap elsewhere. An interrupted connection on its own does not prevent progression. Check installation separately.
 
 **Protocol log** also enables a separate `auto-advance-<time>-<pid>.log` in the same folder when a transfer starts. Both are off at every launch. The application keeps up to five recognized session logs, each capped at 8 MiB. A full log stops accepting new records. Logging is best effort. Disabling it does not change verification.
 
@@ -105,4 +107,4 @@ After relaunch, check PS4 Downloads before authorizing a restart. Preserve the l
 
 The operator's v0.2.1 physical V3.58 test advanced automatically through two packages totaling 11.87 GiB. The reported average was 59.77 MiB/s over 3 minutes 23 seconds. Both sessions reported completion without faults. The server recorded 776 package requests and zero HTTP 404s.
 
-During transfer the receiver reported `bits=522`. At 100%, two consecutive replies showed `bits=526`, `error=0` and matching received and total byte counts. The difference is bit mask `0x04`. This is a candidate completion flag. One run cannot establish its meaning, installation success or when URL access ends. The field remains diagnostic only. Neither progression mode uses it.
+During transfer the receiver reported `bits=522`. At 100%, two consecutive replies showed `bits=526`, `error=0` and matching received and total byte counts. The words are diagnostic only. Completion depends on the receiver counters and confirmation.

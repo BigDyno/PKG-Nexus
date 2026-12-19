@@ -594,11 +594,17 @@ async fn startup_session(
 
 #[tokio::test]
 async fn classic_initialization_recovers_and_allows_verified_advance() {
+    tokio::join!(
+        initialization_for(Profile::Classic),
+        initialization_for(Profile::Rawblue)
+    );
+}
+async fn initialization_for(profile: Profile) {
     let mut first = startup();
     first["bits"] = json!(0);
     let partial = json!({"status":"success","error":0,"length_total":2048,"transferred_total":512});
     let (q, events, trace) =
-        startup_session(Profile::Classic, vec![first, partial, full(), full()], None).await;
+        startup_session(profile, vec![first, partial, full(), full()], None).await;
     assert!(events.iter().any(|r| r.stage == Stage::Initializing
         && r.progress.is_none()
         && r.fault.is_none()
@@ -636,16 +642,55 @@ async fn startup_shape_during_verification_is_uncertain() {
     assert_eq!(q.rows()[0].status, Status::Uncertain);
 }
 #[tokio::test]
-async fn repeated_initialization_escalates_to_protocol_retry() {
-    let (q, events, _) =
-        startup_session(Profile::Classic, vec![startup()], Some(Stage::Reconnecting)).await;
-    assert!(events.iter().any(|r| r.stage == Stage::Initializing));
-    assert!(
-        events
-            .iter()
-            .any(|r| r.stage == Stage::Reconnecting && r.fault == Some(Fault::Protocol))
-    );
-    assert_eq!(q.summary().completed, 0);
+async fn repeated_initialization_then_progress_allows_automatic_advance() {
+    async fn check(profile: Profile) {
+        // The Classic capture had two identical placeholders before the first
+        // positive byte count. Scale the package to the loopback fixture.
+        let partial =
+            json!({"status":"success","error":0,"length_total":2048,"transferred_total":44});
+        let (q, events, trace) = startup_session(
+            profile,
+            vec![startup(), startup(), partial, full(), full()],
+            None,
+        )
+        .await;
+        assert_eq!(trace.matches("result=Initializing").count(), 2, "{trace}");
+        assert_eq!(trace.matches("op=get_task_progress ").count(), 5);
+        assert!(
+            events
+                .iter()
+                .all(|r| r.fault.is_none() && r.stage != Stage::Reconnecting)
+        );
+        assert!(
+            events
+                .iter()
+                .any(|r| r.stage == Stage::Tracking && r.progress.unwrap().received == Some(44))
+        );
+        let last = *events.last().unwrap();
+        assert_eq!(last.stage, Stage::ReportedComplete);
+        assert!(q.can_advance(last), "{trace}");
+    }
+    tokio::join!(check(Profile::Classic), check(Profile::Rawblue));
+}
+
+#[tokio::test]
+async fn initialization_after_tracking_remains_a_protocol_reset() {
+    async fn check(profile: Profile) {
+        let partial =
+            json!({"status":"success","error":0,"length_total":2048,"transferred_total":512});
+        let (q, events, trace) =
+            startup_session(profile, vec![partial, startup(), full(), full()], None).await;
+        assert!(!trace.contains("result=Initializing"));
+        assert!(
+            events
+                .iter()
+                .any(|r| r.stage == Stage::Reconnecting && r.fault == Some(Fault::Protocol))
+        );
+        let last = *events.last().unwrap();
+        assert_eq!(last.stage, Stage::ReportedComplete);
+        assert!(!last.advance && !q.can_advance(last));
+    }
+    tokio::join!(check(Profile::Classic), check(Profile::Rawblue));
 }
 #[tokio::test]
 async fn cancel_during_initialization_stops_known_task() {

@@ -323,9 +323,8 @@ pub struct Progress {
 }
 
 impl Progress {
-    // Classic 1.02 can report unavailable statistics on its first successful poll.
-    // The caller checks the response envelope and limits this to a newly accepted task.
-    fn initializing(v: &Value) -> bool {
+    // Either profile can repeat this placeholder until progress becomes available.
+    pub(crate) fn initializing(v: &Value) -> bool {
         number(&v["error"]) == Some(0)
             && matches!(error_code(v), Ok(None))
             && ["length_total", "transferred_total", "length", "transferred"]
@@ -344,17 +343,34 @@ impl Progress {
             .all(|k| v.get(*k).is_none())
     }
 
+    pub(crate) fn byte_percent(received: u64, total: u64) -> f64 {
+        // Floating point rounding must never turn a short integer count into completion.
+        if received == total {
+            100.0
+        } else {
+            (100.0 * received as f64 / total as f64).min(100.0_f64.next_down())
+        }
+    }
+
+    pub(crate) fn counters(v: &Value) -> (Option<u64>, Option<u64>) {
+        let field = |names: &[&str]| names.iter().find_map(|k| number(&v[*k]));
+        let received = field(&["transferred_total", "transferred_bytes", "transferred"]);
+        let length = field(&["length_total", "total", "total_size", "length"]);
+        (received, length)
+    }
+
     pub(crate) fn parse(v: &Value) -> Result<Self> {
         if let Some(code) = error_code(v)? {
             return Err(Fault::ConsoleError(code));
         }
-        let field = |names: &[&str]| names.iter().find_map(|k| number(&v[*k]));
-        let received = field(&["transferred_total", "transferred_bytes", "transferred"]);
-        let length = field(&["length_total", "total", "total_size", "length"]);
+        let (received, length) = Self::counters(v);
         let total = length.filter(|&n| n > 0);
+        if received.zip(total).is_some_and(|(n, t)| n > t) {
+            return Err(Fault::Protocol);
+        }
         let percent = received
             .zip(total)
-            .map(|(r, t)| 100.0 * r as f64 / t as f64)
+            .map(|(r, t)| Self::byte_percent(r, t))
             .or_else(|| v["progress_percent"].as_f64())
             .or_else(|| number(&v["progress_percent"]).map(|n| n as f64))
             .filter(|p| (0.0..=100.0).contains(p))
@@ -363,7 +379,8 @@ impl Progress {
         if length == Some(0) && percent == 100.0 {
             return Err(Fault::Protocol);
         }
-        let eta = field(&["rest_sec_total", "rest_sec"])
+        let eta = number(&v["rest_sec_total"])
+            .or_else(|| number(&v["rest_sec"]))
             .filter(|n| *n < 604800 && (*n > 0 || percent == 100.0));
         Ok(Self {
             percent,
@@ -488,15 +505,16 @@ impl Receiver {
                 }
             })?;
         number(&v["task_id"])
-            .filter(|id| *id <= i32::MAX as u64)
+            .filter(|id| *id <= i32::MAX as u64 && crate::evidence::task_matches(&v, *id))
             .ok_or(Fault::UnknownSubmission)
     }
-    pub(crate) async fn progress(&self, id: u64, first_poll: bool) -> Result<Option<Progress>> {
+    pub(crate) async fn progress(
+        &self,
+        id: u64,
+        awaiting_progress: bool,
+    ) -> Result<Option<Progress>> {
         let result = self.post("get_task_progress", json!({"task_id":id})).await;
-        if first_poll
-            && self.profile == Profile::Classic
-            && result.as_ref().is_ok_and(Progress::initializing)
-        {
+        if awaiting_progress && result.as_ref().is_ok_and(Progress::initializing) {
             self.trace
                 .emit(|| format!("progress task_id={id} result=Initializing"));
             return Ok(None);
@@ -513,13 +531,11 @@ impl Receiver {
             .await
             .map(|_| ())
     }
-    pub(crate) async fn pause(&self, id: u64) -> Result<()> {
-        self.control("pause_task", id).await
-    }
-    pub(crate) async fn resume(&self, id: u64) -> Result<()> {
-        self.control("resume_task", id).await
-    }
-    async fn control(&self, op: &'static str, id: u64) -> Result<()> {
+    pub(crate) async fn control(&self, cmd: crate::Control, id: u64) -> Result<()> {
+        let op = match cmd {
+            crate::Control::Pause => "pause_task",
+            crate::Control::Resume => "resume_task",
+        };
         let v = self.post(op, json!({"task_id":id})).await?;
         if !crate::evidence::task_matches(&v, id) {
             return Err(Fault::Protocol);

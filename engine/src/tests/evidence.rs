@@ -3,7 +3,7 @@ use crate::diagnostics::Trace;
 use std::time::Instant;
 
 #[tokio::test]
-async fn observations_cannot_change_aggregate_or_callback_gates() {
+async fn repeated_prefix_never_substitutes_for_coverage() {
     for (copies, wrong_path) in [(2, false), (1, false), (2, true)] {
         let app = Router::new()
             .route(
@@ -47,10 +47,8 @@ async fn observations_cannot_change_aggregate_or_callback_gates() {
         let mut report = Report::default();
         run(r, p, rx, |p| report = p).await;
         let s = e.summary(true, Some(report));
-        // Preserve the existing decision even when a duplicate prefix
-        // satisfies the aggregate check and the observer detects a hole.
-        assert_eq!(report.advance, copies == 2 && !wrong_path, "{s}");
-        assert!(s.contains("clean unique=1024 missing=1024"));
+        assert!(!report.advance, "{s}");
+        assert!(s.contains("produced unique=1024 missing=1024"));
         assert_eq!(s.contains("insufficient_http_bytes"), copies == 1);
         assert_eq!(s.contains("callback_404"), wrong_path);
     }
@@ -84,7 +82,7 @@ async fn full_clean_coverage_never_overrides_short_receiver_pair() {
     assert!(!r.advance);
     for field in [
         "receiver_byte_mismatch",
-        "clean unique=7143424",
+        "produced unique=7143424",
         "reliable=true",
         "drain=ok",
         "polls=2",
@@ -109,7 +107,7 @@ async fn conflicting_aliases_preserve_original_precedence_and_redact_text() {
         "rest_sec_total":0,"rest_sec":0,"num_index":1,"num_total":1,"preparing_percent":100,
         "local_copy_percent":100,"progress_percent":99,"title":"sensitive-name","url":"http://192.168.1.1/secret.pkg"});
     let (r, s) = attempt(2048, true, vec![v]).await;
-    assert!(r.advance && r.progress.unwrap().received == Some(2048));
+    assert!(!r.advance && r.progress.unwrap().received == Some(2048));
     for field in [
         "transferred=512",
         "transferred_bytes=256",
@@ -117,7 +115,7 @@ async fn conflicting_aliases_preserve_original_precedence_and_redact_text() {
         "progress_percent=99",
         "num_index=1",
         "bits=526",
-        "engine=true",
+        "engine=false",
     ] {
         assert!(s.contains(field), "{s}");
     }
@@ -203,7 +201,7 @@ async fn concurrent_normalized_ranges_and_statuses() {
     let s = e.summary(true, None);
     for field in [
         "first=[(6144, 8192)",
-        "clean unique=8192",
+        "produced unique=8192",
         "overlap=4953",
         "HEAD=1",
         "[1, 4, 1, 1, 2]",
@@ -223,7 +221,9 @@ async fn truncated_get_is_never_clean() {
     let s = e.summary(false, None);
     assert!(server.bytes() > 0 && server.bytes() < 128 << 20);
     assert!(
-        s.contains("clean unique=0") && s.contains("partial=1") && s.contains("interrupted=1"),
+        s.contains(&format!("produced unique={} ", server.bytes()))
+            && s.contains("partial=1")
+            && s.contains("interrupted=1"),
         "{s}"
     );
 }
@@ -316,4 +316,30 @@ async fn coverage_benchmark() {
         tiny.as_millis(),
         drain.as_secs_f64() * 1000.
     );
+}
+
+#[test]
+fn exact_completion_survives_float_rounding() {
+    let total = 1u64 << 60;
+    let parse = |n| {
+        crate::rpi::Progress::parse(
+            &json!({"length_total":total,"transferred_total":n,"progress_percent":100}),
+        )
+    };
+    assert!(parse(total - 1).unwrap().percent < 100.);
+    assert_eq!(parse(total).unwrap().percent, 100.);
+    assert!(parse(total + 1).is_err());
+}
+
+#[tokio::test]
+async fn consistent_receiver_aliases_support_fractional_tracking_and_immediate_completion() {
+    let complete = json!({"status":"success","error":0,"total":2048,"transferred_bytes":2048,"progress_percent":100.0});
+    let tracking = json!({"status":"success","error":0,"length":2048,"transferred":256,"progress_percent":12.5});
+    let (immediate, tracked) = tokio::join!(
+        attempt(2048, true, vec![complete.clone()]),
+        attempt(2048, true, vec![tracking, complete])
+    );
+    for (r, diag) in [immediate, tracked] {
+        assert!(r.advance, "{diag}");
+    }
 }

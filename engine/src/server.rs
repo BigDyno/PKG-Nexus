@@ -41,7 +41,7 @@ struct RequestCounts {
 
 type Observation = (
     crate::Evidence,
-    Arc<std::sync::OnceLock<crate::evidence::Dispatch>>,
+    Arc<std::sync::OnceLock<crate::evidence::Span>>,
 );
 
 #[derive(Clone)]
@@ -339,7 +339,7 @@ async fn serve(State(share): State<Share>, req: Request) -> Response {
         e.response(
             response.status().as_u16(),
             *req.method() == Method::HEAD,
-            span.get().map(|d| d.span),
+            span.get().copied(),
         );
     }
     if response.status() == StatusCode::NOT_FOUND {
@@ -424,7 +424,7 @@ fn package_response(share: &Share, req: &Request) -> Response {
     if let Some((e, span)) = &share.observation
         && end
             .checked_add(1)
-            .is_none_or(|limit| span.set(e.dispatch((start, limit))).is_err())
+            .is_none_or(|limit| span.set((start, limit)).is_err())
     {
         e.lost();
     }

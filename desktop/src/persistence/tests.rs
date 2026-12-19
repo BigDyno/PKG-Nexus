@@ -265,6 +265,16 @@ async fn manual_and_automatic_each_wait_for_ack_even_after_visibility() {
 
 #[tokio::test]
 async fn faults_before_and_after_replace_and_wrong_ack_block_execution() {
+    for profile in [
+        nexus_engine::Profile::Rawblue,
+        nexus_engine::Profile::Classic,
+    ] {
+        faults_before_and_after_replace_and_wrong_ack_block_execution_for(profile).await;
+    }
+}
+async fn faults_before_and_after_replace_and_wrong_ack_block_execution_for(
+    profile: nexus_engine::Profile,
+) {
     for at in [1, 2, 3, 4] {
         for fault in 0..3 {
             let (d, s) = fixture(true, move |store, snapshot| {
@@ -277,6 +287,7 @@ async fn faults_before_and_after_replace_and_wrong_ack_block_execution() {
                 store.save(snapshot).unwrap();
                 if fault == 1 { Err(()) } else { Ok(at - 1) }
             });
+            s.lock().unwrap().prefs.settings.profile = profile;
             let mock = Mock::default();
             mock.start(&s, false).await.unwrap();
             assert_eq!(mock.count(), if at == 1 { 0 } else { 1 });
@@ -298,10 +309,21 @@ async fn faults_before_and_after_replace_and_wrong_ack_block_execution() {
 
 #[tokio::test]
 async fn edits_cancel_stop_and_destination_changes_invalidate_waits() {
+    for profile in [
+        nexus_engine::Profile::Rawblue,
+        nexus_engine::Profile::Classic,
+    ] {
+        edits_cancel_stop_and_destination_changes_invalidate_waits_for(profile).await;
+    }
+}
+async fn edits_cancel_stop_and_destination_changes_invalidate_waits_for(
+    profile: nexus_engine::Profile,
+) {
     for at in [1, 3] {
         for change in 0..4 {
             let (d, s, gate) = gated(at, true);
             enable_summary(&d, &s);
+            s.lock().unwrap().prefs.settings.profile = profile;
             let mock = Mock::default();
             let running = mock.start(&s, false);
             gate.entered.await.unwrap();
@@ -635,4 +657,45 @@ async fn automatic_advancement_stops_before_a_reviewed_retry() {
     mock.start(&s, true).await.unwrap();
     assert_eq!(mock.count(), 2);
     assert!(shutdown(&s).await);
+}
+
+#[tokio::test]
+async fn five_automatic_rows_commit_in_order_on_each_profile() {
+    for profile in [
+        nexus_engine::Profile::Classic,
+        nexus_engine::Profile::Rawblue,
+    ] {
+        for diagnostics in [false, true] {
+            let (d, s) = fixture(true, save);
+            {
+                let mut m = s.lock().unwrap();
+                m.prefs.settings.profile = profile;
+                m.queue
+                    .append((3..=5).map(|i| package(d.path(), i)).collect())
+                    .unwrap();
+            }
+            if diagnostics {
+                enable_summary(&d, &s);
+            }
+            let mock = Mock::default();
+            mock.start(&s, false).await.unwrap();
+            assert_eq!(mock.count(), 5);
+            let disk = read(&root(&d));
+            assert_eq!(disk.generation(), 15);
+            assert_eq!(disk.items().len(), 5);
+            for (i, row) in disk.items().iter().enumerate() {
+                assert_eq!(row.status, Status::ReportedComplete);
+                let attempt = row.attempt.as_ref().unwrap();
+                assert_eq!(attempt.destination.profile, profile);
+                assert_eq!(attempt.number, 1);
+                assert_eq!(attempt.task_id, Some(31 + i as u32));
+            }
+            assert!(shutdown(&s).await);
+            if diagnostics {
+                let log = summary(&d);
+                assert_eq!(log.matches("desktop=next_intent").count(), 4);
+                assert_eq!(log.matches("no_remaining_packages").count(), 1);
+            }
+        }
+    }
 }

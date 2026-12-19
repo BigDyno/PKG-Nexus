@@ -1,4 +1,4 @@
-//! Per-attempt observations. Confirmed RawBlue 3.58 sessions use coverage for advancement.
+//! Per-attempt receiver observations and independent HTTP coverage.
 mod coverage;
 mod resume;
 mod validation;
@@ -6,7 +6,7 @@ use crate::{
     Report,
     rpi::{Progress, number},
 };
-pub(crate) use coverage::{Connection, Dispatch};
+pub(crate) use coverage::{Connection, Span};
 use serde_json::Value;
 use std::{
     fmt::Write,
@@ -37,12 +37,11 @@ const FIELDS: [&str; 16] = [
 
 #[derive(Clone, Default)]
 struct Sample {
-    complete_image: bool,
+    complete: bool,
     text: String,
-    counters: [Option<u64>; 7],
+    received: Option<u64>,
+    length: Option<u64>,
     bits: Option<u64>,
-    phase: [Option<u64>; 2],
-    percent: Option<u64>,
 }
 
 pub(crate) fn task_matches(v: &Value, id: u64) -> bool {
@@ -66,55 +65,32 @@ impl Sample {
             })
     }
 
-    // The total pair is authoritative. Missing duplicate fields are fine,
+    // Use the same counter precedence as displayed progress. Missing aliases are fine,
     // but a supplied alias or hex representation must agree.
     fn aliases_agree(&self, v: &Value) -> bool {
         FIELDS[..7].iter().enumerate().all(|(i, name)| {
-            if !matches!(i, 1 | 4)
-                && v.get(*name).is_none()
-                && v.get(format!("{name}_hex")).is_none()
-            {
+            if v.get(*name).is_none() && v.get(format!("{name}_hex")).is_none() {
                 return true;
             }
-            self.counters[if i < 3 { 1 } else { 4 }].is_some_and(|n| Self::agrees(v, name, n))
+            (if i < 3 { self.received } else { self.length })
+                .is_some_and(|n| Self::agrees(v, name, n))
         })
     }
 
-    fn image_matches(&self, v: &Value, image: u64) -> bool {
-        self.counters[1] == Some(image)
-            && self.counters[4] == Some(image)
-            && self.aliases_agree(v)
-            && [
-                "progress_percent",
-                "preparing_percent",
-                "local_copy_percent",
-            ]
-            .iter()
-            .all(|name| number(&v[*name]) == Some(100))
-            && ["num_index", "num_total"]
-                .iter()
-                .all(|name| number(&v[*name]) == Some(1))
-            && ["error", "rest_sec", "rest_sec_total"]
-                .iter()
-                .all(|name| number(&v[*name]) == Some(0))
-            && number(&v["bits"]).is_some_and(|n| Self::agrees(v, "bits", n))
-    }
-
-    fn capture(v: &Value) -> Self {
+    fn capture(v: &Value, diagnostics: bool) -> Self {
+        let (received, length) = Progress::counters(v);
         let mut s = Self {
-            phase: [number(&v["num_index"]), number(&v["num_total"])],
-            percent: number(&v["progress_percent"]),
+            received,
+            length,
+            bits: number(&v["bits"]),
             ..Self::default()
         };
-        for (i, key) in FIELDS.iter().enumerate() {
+        if !diagnostics {
+            return s;
+        }
+        for key in FIELDS {
             let Some(value) = v.get(key) else { continue };
             let n = number(value);
-            if i < 7 {
-                s.counters[i] = n
-            }
-            if *key == "bits" {
-                s.bits = n
-            }
             // Re-encode known numeric fields only. Never format untrusted text.
             if let Some(n) = n {
                 let _ = write!(s.text, " {key}={n}");
@@ -131,42 +107,20 @@ impl Sample {
         }
         s
     }
-
-    fn transition(&self, poll: u64, produced: u64) -> String {
-        let mut text = format!("#{poll} http={produced}");
-        for (key, value) in FIELDS.iter().zip(self.counters).chain(
-            ["progress_percent", "bits", "num_index", "num_total"]
-                .iter()
-                .zip([self.percent, self.bits, self.phase[0], self.phase[1]]),
-        ) {
-            if let Some(value) = value {
-                let _ = write!(text, " {key}={value}");
-            }
-        }
-        text
-    }
 }
-
 #[derive(Default)]
 struct State {
+    diagnostics: bool,
     native: resume::Native,
-    validation: validation::Validation,
-    timing: bool,
-    receiver_error: bool,
-    regression: bool,
-    tracking_patch: bool,
-    inconsistent: bool,
     size: u64,
     http: coverage::Coverage,
     bytes: Option<Arc<AtomicU64>>,
     polls: u64,
-    changes: u64,
     regressions: u64,
     transitions: Vec<String>,
     last: Sample,
     first: Option<Sample>,
     second: Option<Sample>,
-    reasons: Vec<&'static str>,
     drain: &'static str,
 }
 
@@ -175,35 +129,36 @@ struct State {
 pub struct Evidence(Option<Arc<Mutex<State>>>);
 
 impl Evidence {
-    // A new listener needs its own accounting even with protocol logging off.
-    pub(crate) fn track_patch(&mut self, size: u64, offset: u64) -> bool {
-        if !self.enabled() {
-            *self = Self::new(size)
+    pub(crate) fn begin_transfer(&mut self, size: u64, offset: u64) {
+        let diagnostics = self.enabled();
+        if !diagnostics {
+            *self = Self::new(size);
         }
-        let mut armed = false;
         self.update(|s| {
-            if s.size == size
-                && offset < size
-                && s.bytes.is_none()
-                && s.polls == 0
-                && s.http.boundary.is_none()
+            if s.size != size
+                || offset >= size
+                || s.bytes.is_some()
+                || s.polls != 0
+                || s.native.extent != 0
             {
-                s.http.boundary = Some(offset);
-                armed = true;
+                s.native.reject("invalid_accounting_session");
+                return;
             }
+            s.diagnostics = diagnostics;
+            s.native.extent = size - offset;
         });
-        armed
     }
 
-    pub(crate) fn verified_complete(&self, bytes: u64) -> bool {
+    pub(crate) fn verified_complete(&self) -> bool {
         let mut allowed = false;
-        self.update(|s| allowed = s.completion_veto(bytes).is_none());
+        self.update(|s| allowed = s.completion_veto().is_none());
         allowed
     }
 
     pub fn new(size: u64) -> Self {
         Self(Some(Arc::new(Mutex::new(State {
             size,
+            diagnostics: true,
             drain: "not_started",
             ..State::default()
         }))))
@@ -220,101 +175,47 @@ impl Evidence {
     }
     pub(crate) fn bind(&self, bytes: Arc<AtomicU64>) {
         self.update(|s| {
-            s.inconsistent |= s.bytes.is_some();
+            if s.bytes.is_some() {
+                s.native.reject("invalid_accounting_session");
+            }
             s.bytes = Some(bytes);
         })
     }
     pub(crate) fn poll(&self, v: &Value) {
         self.update(|s| {
-            let mut next = Sample::capture(v);
-            let reset = s.native.observe(v, &next, &mut s.http);
-            let mut skip = reset;
-            if let Some(offset) = s.http.boundary {
-                let image = s.size - offset - s.native.base;
-                next.complete_image = next.image_matches(v, image);
-                skip |= s.validate_observation(v, &next, image);
-                s.receiver_error |= number(&v["error"]) != Some(0);
-                s.regression |=
-                    !reset && s.last.percent.zip(next.percent).is_some_and(|(a, b)| b < a);
-                s.inconsistent |=
-                    next.phase != [Some(1), Some(1)] || s.receiver_error || s.regression;
+            let mut next = Sample::capture(v, s.diagnostics);
+            if s.native.extent != 0 {
+                s.validate_observation(v, &mut next);
             }
             s.polls = s.polls.saturating_add(1);
-            let old = &s.last;
-            // Retain raw diagnostics. A new segment is the only sanctioned
-            // reset after initialization, and still needs HTTP corroboration.
-            let regression = !skip
-                && (0..3).any(|i| {
-                    old.counters[i]
-                        .zip(next.counters[i])
-                        .is_some_and(|(a, b)| b < a)
-                });
-            if s.http.boundary.is_some() {
-                if s.receiver_error {
-                    s.native.reject("unexpected_receiver_error")
-                } else if regression || s.regression {
-                    s.native.reject("progress_regression")
-                } else if s.inconsistent {
-                    s.native.reject("counter_disagreement")
-                }
-            }
-            let changed = old.counters[3..] != next.counters[3..]
-                || old.bits != next.bits
-                || old.phase != next.phase
-                || old
-                    .percent
-                    .zip(next.percent)
-                    .is_some_and(|(a, b)| b < a || a / 25 != b / 25);
-            if old.counters != next.counters {
-                s.changes = s.changes.saturating_add(1);
-            }
-            if regression {
-                s.regressions = s.regressions.saturating_add(1)
-            }
-            if s.polls == 1 || changed || regression {
+            if s.diagnostics
+                && (s.polls == 1 || s.last.bits != next.bits || s.last.length != next.length)
+            {
                 if s.transitions.len() == 5 {
                     s.transitions.remove(1);
                 }
                 let produced = s.bytes.as_ref().map_or(0, |n| n.load(Ordering::Relaxed));
-                s.transitions.push(next.transition(s.polls, produced));
+                s.transitions
+                    .push(format!("#{} http={produced}{}", s.polls, next.text));
             }
             s.last = next;
         });
     }
-    pub(crate) fn terminal(&self, p: Progress) {
+    pub(crate) fn terminal(&self) {
         self.update(|s| {
             s.first = Some(s.last.clone());
             s.second = None;
-            s.reasons.clear();
-            s.compare(p);
         })
-    }
-    pub(crate) fn transitional_pair(&self, before: u64) -> bool {
-        let mut retry = false;
-        self.update(|s| {
-            retry = s.polls > before
-                && !s.inconsistent
-                && s.regressions == 0
-                && s.first.as_ref().is_some_and(|p| {
-                    p.complete_image && s.last.complete_image && s.needs_confirmation(p, &s.last)
-                })
-        });
-        retry
     }
     pub(crate) fn confirmation(&self, before: u64, p: Option<Progress>) {
         self.update(|s| {
             if s.polls > before {
-                s.second = Some(s.last.clone())
+                s.second = Some(s.last.clone());
             }
-            if let Some(p) = p
-                && p.percent == 100.0
-            {
-                s.compare(p)
-            } else if p.is_some() {
-                s.regression = true;
-                s.inconsistent = true;
-                s.reasons.clear();
-                s.reasons.push("confirmation_regressed");
+            match p {
+                None => s.native.reject("confirmation_unavailable"),
+                Some(p) if p.percent < 100.0 => s.native.reject("confirmation_regressed"),
+                _ => {}
             }
         })
     }
@@ -331,9 +232,9 @@ impl Evidence {
         let mut out = String::new();
         self.update(|s| {
             let bytes = s.bytes.as_ref().map_or(0, |n| n.load(Ordering::Relaxed));
-            let mut reasons = s.reasons.clone();
+            let mut reasons = Vec::new();
             if !automatic {
-                reasons = vec!["manual_mode"]
+                reasons.push("manual_mode")
             }
             if let Some(r) = report {
                 if automatic && s.bytes.is_some() && r.served < s.size {
@@ -348,7 +249,7 @@ impl Evidence {
                 if r.fault.is_some() {
                     reasons.push("transfer_fault")
                 }
-                if s.http.boundary.is_none() && !r.advance && reasons.is_empty() {
+                if s.native.extent == 0 && !r.advance && reasons.is_empty() {
                     reasons.push("no_verified_pair")
                 }
                 let _ = write!(
@@ -356,7 +257,7 @@ impl Evidence {
                     "expected={} stage={:?} fault={:?} drain={} engine={}",
                     s.size, r.stage, r.fault, s.drain, r.advance
                 );
-                if s.http.boundary.is_none() {
+                if s.native.extent == 0 || !reasons.is_empty() {
                     let _ = write!(out, " reasons={reasons:?}");
                 }
             } else {
@@ -366,13 +267,12 @@ impl Evidence {
                     s.size, s.drain
                 );
             }
-            s.describe_decision(&mut out, bytes, automatic, report, &reasons);
+            s.describe_decision(&mut out, automatic, report, &reasons);
             let _ = write!(
                 out,
-                "\n  {}\n  polls={} counter_changes={} regressions={} transitions={}",
+                "\n  {}\n  polls={} regressions={} transitions={}",
                 s.http.summary(s.size, bytes),
                 s.polls,
-                s.changes,
                 s.regressions,
                 s.transitions.join("\n    ")
             );
@@ -386,7 +286,8 @@ impl Evidence {
                     sample.map_or(" unavailable", |x| x.text.as_str())
                 );
             }
-            if s.polls > 0 && (s.first.is_none() || s.reasons.contains(&"confirmation_regressed")) {
+            if s.polls > 0 && (s.first.is_none() || s.native.veto == Some("confirmation_regressed"))
+            {
                 let _ = write!(out, "\n  last:{}", s.last.text);
             }
         });
@@ -397,40 +298,36 @@ impl Evidence {
 impl State {
     // The same verdict drives the final automatic gate and the diagnostic.
     // A displayed percentage or a clean listener alone has no authority.
-    fn completion_veto(&self, bytes: u64) -> Option<&'static str> {
+    fn completion_veto(&self) -> Option<&'static str> {
         if self.native.veto.is_some() {
             return self.native.veto;
-        }
-        if self.inconsistent || self.regressions != 0 {
-            return Some("counter_disagreement");
         }
         if self.native.task.is_none() {
             return Some("missing_task");
         }
-        if let Some(reason) = self.validation.activity_veto(bytes) {
-            return Some(reason);
+        if self.native.frozen.is_some() {
+            return Some("still_paused");
         }
-        if !self.tracking_patch {
-            return Some("missing_tracking");
+        if !self.first.as_ref().is_some_and(|p| p.complete)
+            || !self.second.as_ref().is_some_and(|p| p.complete)
+        {
+            return Some("unconfirmed_terminal_state");
         }
-        if let Err(reason) = self.http.verify(self.size, bytes) {
-            return Some(reason);
-        }
-        (!self.confirmed_pair()).then_some("unconfirmed_terminal_state")
+        self.http.verify(self.size).err()
     }
 
     fn describe_decision(
         &self,
         out: &mut String,
-        bytes: u64,
         automatic: bool,
         report: Option<Report>,
         reasons: &[&str],
     ) {
         self.native.describe(out, &self.last);
-        let Some(offset) = self.http.boundary else {
+        if self.native.extent == 0 {
             return;
-        };
+        }
+        let offset = self.size - self.native.extent;
         let veto = if !automatic {
             "manual_mode"
         } else if report.is_some_and(|r| r.advance) {
@@ -442,7 +339,7 @@ impl State {
         } else if report.is_some_and(|r| r.fault.is_some()) {
             "transfer_fault"
         } else {
-            self.completion_veto(bytes).unwrap_or_else(|| {
+            self.completion_veto().unwrap_or_else(|| {
                 if report.is_some() {
                     reasons.first().copied().unwrap_or("session_ineligible")
                 } else {
@@ -453,35 +350,12 @@ impl State {
         let kind = if offset == 0 { "full_file" } else { "patch" };
         let _ = write!(
             out,
-            "\n  {kind} offset={offset} image={} tracking={} inconsistent={} coverage={} accepted={} first_veto={veto} transitional_seen={}",
+            "\n  {kind} offset={offset} image={} tracking={} inconsistent={} coverage={} accepted={} first_veto={veto}",
             self.size - offset,
-            self.tracking_patch,
-            self.inconsistent,
-            self.http.verify(self.size, bytes).is_ok(),
+            self.polls > 0,
+            self.native.veto.is_some(),
+            self.http.verify(self.size).is_ok(),
             veto == "none",
-            self.timing
         );
-    }
-
-    fn confirmed_pair(&self) -> bool {
-        let (Some(a), Some(b)) = (&self.first, &self.second) else {
-            return false;
-        };
-        a.complete_image && b.complete_image && self.confirmed_states(a, b)
-    }
-
-    fn compare(&mut self, p: Progress) {
-        for n in [p.received, p.total] {
-            let why = match n {
-                None => "missing_receiver_counters",
-                Some(n) if n != self.size - self.http.boundary.unwrap_or(0) => {
-                    "receiver_byte_mismatch"
-                }
-                _ => continue,
-            };
-            if !self.reasons.contains(&why) {
-                self.reasons.push(why)
-            }
-        }
     }
 }
