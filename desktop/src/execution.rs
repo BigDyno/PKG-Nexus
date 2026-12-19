@@ -6,6 +6,7 @@ use nexus_engine::{
 use persistence::{Receipt, Storage};
 
 pub(super) struct Job {
+    log: advance_log::AttemptLog,
     id: u64,
     revision: u64,
     config: Settings,
@@ -77,6 +78,12 @@ impl Model {
             total: None,
         };
         let file = self.queue.begin(revision, confirm)?;
+        self.logged_stop_after = false;
+        let mut log = advance_log::AttemptLog::start(
+            self.advance_log.as_mut(),
+            &config,
+            file.metadata().size,
+        );
         self.persistence.attempts.insert(id, attempt);
         self.retry_authorized.remove(&id);
         if !confirm {
@@ -92,16 +99,19 @@ impl Model {
         let (sender, cancel) = oneshot::channel();
         self.config = Some(config.clone());
         self.cancel = Some(sender);
+        self.control = None;
         self.report = None;
         let intent = match self.persistence.barrier(&self.queue) {
             Ok(receipt) => receipt,
             Err(e) => {
+                log.note("intent_persistence_failure");
                 self.publish(failed(e));
                 return Err(e);
             }
         };
         self.record("Revalidating", None);
         Ok(Job {
+            log,
             id,
             revision: self.queue.revision,
             config,
@@ -142,6 +152,7 @@ impl Model {
 
     fn finish(&mut self, id: u64, report: Report) -> Result<Receipt> {
         self.submitting = false;
+        self.control = None;
         self.sealing = Some(id);
         if let Some(a) = self.persistence.attempts.get_mut(&id) {
             if let Some(task) = report.task_id {
@@ -173,14 +184,17 @@ pub(super) async fn transfer(
     config: Settings,
     cancel: oneshot::Receiver<()>,
     revision: u64,
+    evidence: nexus_engine::Evidence,
 ) -> Report {
     let log = shared.lock().unwrap().protocol.clone();
+    let (control_tx, control_rx) = tokio::sync::mpsc::channel(4);
+    shared.lock().unwrap().control = Some(control_tx);
     let receiver = match config.receiver(log) {
-        Ok(r) => r,
+        Ok(r) => r.with_evidence(evidence),
         Err(e) => return failed(e),
     };
     let mut terminal = None;
-    run(receiver, package, cancel, |r| {
+    run_controlled(receiver, package, cancel, control_rx, |r| {
         if matches!(
             r.stage,
             Stage::ReportedComplete | Stage::Stopped | Stage::Failed
@@ -212,11 +226,12 @@ pub(super) async fn drive<F, Fut>(
     mut close: oneshot::Receiver<()>,
     send: F,
 ) where
-    F: Fn(Shared, Package, Settings, oneshot::Receiver<()>, u64) -> Fut,
+    F: Fn(Shared, Package, Settings, oneshot::Receiver<()>, u64, nexus_engine::Evidence) -> Fut,
     Fut: std::future::Future<Output = Report>,
 {
     loop {
         let Job {
+            mut log,
             id,
             revision,
             config,
@@ -228,6 +243,7 @@ pub(super) async fn drive<F, Fut>(
         let allowed = {
             let mut s = shared.lock().unwrap();
             if !ack {
+                log.note("intent_persistence_failure");
                 s.persistence.fail();
                 s.publish(failed(Fault::QueueStorage));
                 return;
@@ -251,8 +267,8 @@ pub(super) async fn drive<F, Fut>(
                 biased;
                 // Drop the server without issuing stop_task on application exit.
                 // The durable intent or accepted task remains unresolved.
-                _=&mut close=>return,
-                report=send(shared.clone(),package,config.clone(),cancel,revision)=>report,
+                _=&mut close=>{log.note("closing");return},
+                report=send(shared.clone(),package,config.clone(),cancel,revision,log.evidence.clone())=>report,
             },
             Err(e) if e != Fault::Cancelled => failed(e),
             _ => Report {
@@ -261,8 +277,10 @@ pub(super) async fn drive<F, Fut>(
                 ..Report::default()
             },
         };
+        log.report = Some(report);
         let (receipt, unchanged, terminal_revision) = {
             let mut s = shared.lock().unwrap();
+            log.before_finish(&s, revision, &config);
             let unchanged = s.queue.revision == revision
                 && !s.confirming
                 && !s.queue.stopping
@@ -276,7 +294,9 @@ pub(super) async fn drive<F, Fut>(
         };
         let mut s = shared.lock().unwrap();
         s.sealing = None;
+        log.after_finish(&s, terminal_revision, &config, report);
         if !durable {
+            log.note("terminal_persistence_failure");
             s.persistence.fail();
             return;
         }
@@ -298,8 +318,10 @@ pub(super) async fn drive<F, Fut>(
             && s.queue.can_advance(report)
         {
             let Ok(next) = s.begin(config, terminal_revision, true) else {
+                log.note("next_begin_failed");
                 return;
             };
+            log.advanced = true;
             job = next;
             continue;
         }

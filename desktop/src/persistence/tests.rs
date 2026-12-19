@@ -70,6 +70,84 @@ fn begin(shared: &Shared, confirm: bool) -> Result<execution::Job> {
 // transport at the engine boundary. No private LAN endpoint is opened.
 #[derive(Clone, Default)]
 struct Mock(Arc<AtomicU64>);
+
+fn enable_summary(d: &TempDir, s: &Shared) {
+    let mut model = s.lock().unwrap();
+    model.advance_log = crate::advance_log::Log::new(&root(d).join("diagnostic.log"));
+    model.prefs.settings.diagnostics = true;
+}
+
+fn summary(d: &TempDir) -> String {
+    let file = fs::read_dir(root(d))
+        .unwrap()
+        .flatten()
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("auto-advance-")
+        })
+        .unwrap();
+    fs::read_to_string(file.path()).unwrap()
+}
+
+#[tokio::test]
+async fn separate_anonymous_summaries_follow_actual_desktop_decision() {
+    for auto in [false, true] {
+        let (d, s) = fixture(auto, save);
+        enable_summary(&d, &s);
+        let mock = Mock::default();
+        mock.start(&s, false).await.unwrap();
+        if !auto {
+            assert_eq!(mock.count(), 1);
+            mock.start(&s, true).await.unwrap();
+        }
+        assert!(shutdown(&s).await);
+        let log = summary(&d);
+        assert_eq!(log.matches("attempt=").count(), 2);
+        assert_eq!(log.contains("desktop=next_intent"), auto);
+        assert_eq!(log.contains("manual_mode"), !auto);
+        assert!(log.contains("no_remaining_packages"));
+        for forbidden in ["row-", ".pkg", "IV0000", "192.168", "task_id", "http://"] {
+            assert!(!log.contains(forbidden));
+        }
+    }
+}
+
+#[tokio::test]
+async fn summaries_cannot_override_engine_veto_or_storage_failure() {
+    for fail in [false, true] {
+        let (d, s) = fixture(true, move |store, snapshot| {
+            if fail && snapshot.generation() == 3 {
+                Err(())
+            } else {
+                save(store, snapshot)
+            }
+        });
+        enable_summary(&d, &s);
+        let mock = Mock::default();
+        let job = begin(&s, false).unwrap();
+        let (_stop, close) = oneshot::channel();
+        drive(s.clone(), job, close, |shared, package, _, _, _, _| {
+            let mock = mock.clone();
+            async move {
+                let mut r = mock.submit(shared, package).await;
+                r.advance = fail;
+                r
+            }
+        })
+        .await;
+        assert_eq!(mock.count(), 1);
+        let _ = shutdown(&s).await;
+        let log = summary(&d);
+        assert!(log.contains(if fail {
+            "terminal_persistence_failure"
+        } else {
+            "engine_withheld"
+        }));
+        assert!(!log.contains("desktop=next_intent"));
+    }
+}
 impl Mock {
     fn count(&self) -> u64 {
         self.0.load(Ordering::SeqCst)
@@ -118,7 +196,7 @@ impl Mock {
         let (finished, done) = oneshot::channel();
         shared.lock().unwrap().session = Some((stop, done));
         tokio::spawn(async move {
-            drive(shared, job, close, move |shared, package, _, _, _| {
+            drive(shared, job, close, move |shared, package, _, _, _, _| {
                 mock.clone().submit(shared, package)
             })
             .await;
@@ -222,7 +300,8 @@ async fn faults_before_and_after_replace_and_wrong_ack_block_execution() {
 async fn edits_cancel_stop_and_destination_changes_invalidate_waits() {
     for at in [1, 3] {
         for change in 0..4 {
-            let (_d, s, gate) = gated(at, true);
+            let (d, s, gate) = gated(at, true);
+            enable_summary(&d, &s);
             let mock = Mock::default();
             let running = mock.start(&s, false);
             gate.entered.await.unwrap();
@@ -239,6 +318,16 @@ async fn edits_cancel_stop_and_destination_changes_invalidate_waits() {
             running.await.unwrap();
             assert_eq!(mock.count(), if at == 1 { 0 } else { 1 });
             assert!(shutdown(&s).await);
+            let log = summary(&d);
+            assert!(
+                log.contains(if change == 2 {
+                    "destination_changed"
+                } else {
+                    "queue_revision_changed"
+                }),
+                "{log}"
+            );
+            assert!(!log.contains("desktop=next_intent"));
         }
     }
 }
@@ -339,7 +428,7 @@ async fn ambiguous_outcome_requires_explicit_retry_and_cannot_auto_advance() {
     let (d, s) = fixture(true, save);
     let job = begin(&s, false).unwrap();
     let (_stop, close) = oneshot::channel();
-    drive(s.clone(), job, close, |_, _, _, _, _| async {
+    drive(s.clone(), job, close, |_, _, _, _, _, _| async {
         Report {
             stage: Stage::Failed,
             fault: Some(Fault::UnknownSubmission),
@@ -366,7 +455,7 @@ async fn skip_and_retry_are_durable_and_progress_is_not_a_write() {
     for action in [Edit::Retry(1), Edit::Skip(1)] {
         let job = begin(&s, false).unwrap();
         let (_stop, close) = oneshot::channel();
-        drive(s.clone(), job, close, |_, _, _, _, _| async {
+        drive(s.clone(), job, close, |_, _, _, _, _, _| async {
             Report {
                 stage: Stage::Failed,
                 fault: Some(Fault::Rejected),
@@ -386,6 +475,7 @@ async fn skip_and_retry_are_durable_and_progress_is_not_a_write() {
 #[tokio::test]
 async fn shutdown_during_transfer_preserves_accepted_evidence() {
     let (d, s) = fixture(true, save);
+    enable_summary(&d, &s);
     let job = begin(&s, false).unwrap();
     let (stop, close) = oneshot::channel();
     let (finished, done) = oneshot::channel();
@@ -393,7 +483,7 @@ async fn shutdown_during_transfer_preserves_accepted_evidence() {
     let (accepted, wait) = tokio::sync::watch::channel(false);
     let runner = s.clone();
     let task = tokio::spawn(async move {
-        drive(runner, job, close, move |shared, _, _, _, _| {
+        drive(runner, job, close, move |shared, _, _, _, _, _| {
             shared.lock().unwrap().observe(Report {
                 stage: Stage::Waiting,
                 task_id: Some(77),
@@ -409,6 +499,8 @@ async fn shutdown_during_transfer_preserves_accepted_evidence() {
     wait.changed().await.unwrap();
     assert!(shutdown(&s).await);
     task.await.unwrap();
+    let log = summary(&d);
+    assert!(log.contains("engine=interrupted") && log.contains("closing"));
     let disk = read(&root(&d));
     assert_eq!(disk.active(), Some(1));
     assert_eq!(disk.items()[0].attempt.as_ref().unwrap().task_id, Some(77));
@@ -453,7 +545,7 @@ async fn acceptance_failure_does_not_cancel_the_running_transfer() {
         s.clone(),
         job,
         close,
-        move |shared, package, _, mut cancel, _| {
+        move |shared, package, _, mut cancel, _, _| {
             let mock = mock.clone();
             async move {
                 let report = mock.submit(shared.clone(), package).await;

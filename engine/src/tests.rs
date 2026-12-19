@@ -1,5 +1,8 @@
 use super::*;
 mod diagnostics;
+mod evidence;
+mod patch;
+mod pause_resume;
 mod persistence;
 mod queue;
 thread_local! {

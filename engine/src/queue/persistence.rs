@@ -120,7 +120,7 @@ fn encode_path(path: &Path) -> String {
 }
 
 impl Source {
-    fn capture(file: &crate::PackageRef) -> Result<Self, Invalid> {
+    pub(crate) fn capture(file: &crate::PackageRef) -> Result<Self, Invalid> {
         let epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(11_644_473_600);
         let fp = &file.fingerprint;
         Ok(Self {

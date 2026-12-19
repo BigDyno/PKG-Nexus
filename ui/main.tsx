@@ -76,7 +76,7 @@ type Settings = {
 type Detection = {
   profile: Settings["profile"];
   version: string | null;
-  capabilities?: { receiver_log: string };
+  capabilities?: { receiver_log: string; pause_resume?: string };
 };
 type FoundReceiver = { ip: string; port: number; detection: Detection };
 type DiscoveryHit = {
@@ -98,6 +98,8 @@ type Report = {
   stage: string;
   elapsed_ms: number;
   fault: Fault | null;
+  control_fault?: Fault | null;
+  pause_supported?: boolean | null;
   task_id: number | null;
   connections: number | null;
   requests: number;
@@ -189,6 +191,7 @@ const faults: Record<string, string> = {
   Timeout: "RPI timed out. Check the console and LAN connection.",
   Protocol: "Unexpected RPI reply. Check the port and receiver profile.",
   Rejected: "RPI declined the request. Check the console for details.",
+  Unsupported: "This receiver does not support pause or resume.",
   UnknownSubmission:
     "RPI did not confirm a task ID. Check the console before retrying.",
   ProgressUnavailable:
@@ -223,6 +226,9 @@ const events: Record<string, string> = {
   Waiting: "Waiting for console progress",
   Initializing: "Waiting for receiver to initialize transfer statistics",
   Tracking: "Receiving console progress",
+  Pausing: "Pausing task on console",
+  Paused: "Transfer paused on console",
+  Resuming: "Resuming task on console",
   Reconnecting: "Retrying progress checks",
   ReportedComplete: "Console reported 100%",
   Stopping: "Requesting task stop",
@@ -1220,7 +1226,19 @@ function App() {
     blocked && status[blocked.status],
     view?.paused,
     complete,
+    r?.stage,
   );
+  const isPausing = !!active && r?.stage === "Pausing";
+  const isPaused = !!active && r?.stage === "Paused";
+  const isResuming = !!active && r?.stage === "Resuming";
+  const pauseTransition = isPausing || isResuming;
+  const pauseUnsupported = r?.pause_supported === false;
+  const canPause =
+    !!active &&
+    r?.task_id != null &&
+    !pauseUnsupported &&
+    ["Waiting", "Initializing", "Tracking", "Reconnecting"].includes(r.stage);
+  const canResume = !!active && r?.task_id != null && isPaused;
   const { latest, warning, completion } = activitySummary(
     view?.entries ?? [],
     stats,
@@ -1346,7 +1364,7 @@ function App() {
         <h1>
           PKG <span>Nexus</span>
         </h1>
-        <small className="version">v1.1.1</small>
+        <small className="version">v1.2.0</small>
         <span className="spacer" />
         <span className="lan">
           <Icon name="shield" />
@@ -1393,14 +1411,14 @@ function App() {
         </div>
         <h3>Queue</h3>
         <div className="options">
-          <label title="Experimental. Checks transfer bytes twice but cannot confirm installation. Monitor the console.">
+          <label title="Checks transfer completion before sending the next package. Verify installation on the console.">
             <input
               type="checkbox"
               disabled={locked}
               checked={settings.automatic}
               onChange={(e) => change({ automatic: e.target.checked })}
             />
-            Auto advance (experimental)
+            Auto advance
           </label>
 
           <small>
@@ -1662,7 +1680,7 @@ function App() {
           <small>{bytes(rows.reduce((sum, x) => sum + x.meta.size, 0))}</small>
           <span className="spacer" />
           <small className="mode">
-            {settings.automatic ? "Auto · Experimental" : "Manual confirmation"}
+            {settings.automatic ? "Auto advance" : "Manual confirmation"}
           </small>
           {(rows.length > 0 || checkingNow) &&
             (checkingNow ? (
@@ -1701,12 +1719,14 @@ function App() {
             <b>{Math.floor(stats.percent * 10) / 10}%</b>
             <span>{bytes(stats.remaining)} left</span>
             <span>
-              Transfer ETA{" "}
-              {duration(
-                rate && stats.remaining && !blocked
-                  ? Math.ceil(stats.remaining / rate)
-                  : null,
-              )}
+              {isPaused
+                ? "Paused"
+                : "Transfer ETA " +
+                  duration(
+                    rate && stats.remaining && !blocked
+                      ? Math.ceil(stats.remaining / rate)
+                      : null,
+                  )}
             </span>
             {!complete && stats.finished_ms > 0 && (
               <span>
@@ -1875,8 +1895,35 @@ function App() {
           </div>
           {active ? (
             <>
+              {r?.task_id != null && (
+                <button
+                  disabled={
+                    busy ||
+                    pauseTransition ||
+                    (isPaused ? !canResume : !canPause)
+                  }
+                  title={
+                    pauseUnsupported
+                      ? "This receiver does not support pause or resume."
+                      : isPaused
+                        ? "Resume this task on the console"
+                        : "Pause this task on the console"
+                  }
+                  onClick={() =>
+                    action(isPaused ? "resume" : "pause", { id: active })
+                  }
+                >
+                  {isPausing
+                    ? "Pausing…"
+                    : isResuming
+                      ? "Resuming…"
+                      : isPaused
+                        ? "Resume"
+                        : "Pause"}
+                </button>
+              )}
               <button
-                disabled={view?.stopping}
+                disabled={view?.stopping || pauseTransition}
                 onClick={() => action("stop_after")}
               >
                 {view?.stopping
@@ -1946,13 +1993,15 @@ function App() {
             <Metric
               label={summary ? "Average speed" : "PC speed · 5s"}
               value={
-                summary
-                  ? avg
-                    ? speed(avg)
-                    : "—"
-                  : r && Number.isFinite(r.rate)
-                    ? speed(r.rate)
-                    : "—"
+                isPaused
+                  ? "Paused"
+                  : summary
+                    ? avg
+                      ? speed(avg)
+                      : "—"
+                    : r && Number.isFinite(r.rate)
+                      ? speed(r.rate)
+                      : "—"
               }
             />
             {active && (
@@ -1979,7 +2028,11 @@ function App() {
                 <Metric label="PC served" value={r ? bytes(r.served) : "—"} />
                 <Metric
                   label="Transfer ETA"
-                  value={duration(r?.stage === "Tracking" ? p?.eta : null)}
+                  value={
+                    isPaused
+                      ? "Paused"
+                      : duration(r?.stage === "Tracking" ? p?.eta : null)
+                  }
                 />
               </>
             )}
@@ -2004,6 +2057,11 @@ function App() {
           <small className="callback">
             {r.task_id != null && "Task " + r.task_id + " · "}
             {callbackStatus(r.connections, r.requests, r.served, !!active)}
+          </small>
+        )}
+        {active && r?.control_fault != null && (
+          <small className="bad" role="status">
+            {describeFault(r.control_fault, faults)}
           </small>
         )}
       </section>

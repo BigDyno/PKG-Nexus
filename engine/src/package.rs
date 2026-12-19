@@ -31,6 +31,33 @@ impl Package {
         &self.fingerprint.header
     }
 
+    // A single patch image must account for the entire file after promotion.
+    // A malformed or unfamiliar layout only disables the alternate count.
+    pub(crate) fn patch_offset(&self) -> Option<u64> {
+        let h = self.header();
+        let word = |i: usize| u32::from_be_bytes(h[i..i + 4].try_into().unwrap());
+        let wide = |i: usize| u64::from_be_bytes(h[i..i + 8].try_into().unwrap());
+        let flags = word(0x78);
+        let offset = wide(0x410);
+        let image = wide(0x418);
+        let size = self.meta.size;
+        // First/subsequent patch, excluding remasters and delta patches.
+        let patch = flags & 0x4010_0000 != 0 && flags & 0x0140_0000 == 0;
+        (word(0x74) == 0x1a
+            && patch
+            && word(0x404) == 1
+            && wide(0x20) >= h.len() as u64
+            && wide(0x28) > 0
+            && wide(0x20).checked_add(wide(0x28)) == Some(offset)
+            && u64::from(word(0x7c)) == offset
+            && image > 0
+            && offset.checked_add(image) == Some(size)
+            && wide(0x420) == 0
+            && wide(0x428) == size
+            && wide(0x430) == size)
+            .then_some(offset)
+    }
+
     /// Keep the validated handle for the entire transfer. No request ever reopens a path.
     pub fn open(path: &Path) -> Result<Self> {
         #[cfg(test)]

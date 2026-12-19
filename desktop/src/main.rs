@@ -1,11 +1,12 @@
 #![windows_subsystem = "windows"]
 
 use nexus_engine::{
-    Adapter, Detection, Fault, Profile, Receiver, Report, Result, Stage, interfaces,
+    Adapter, Control, Detection, Fault, Profile, Receiver, Report, Result, Stage, interfaces,
     queue::{Edit, Queue, Row},
-    run,
+    run_controlled,
     scan::{self, Candidate, Counts},
 };
+mod advance_log;
 mod execution;
 mod inventory;
 mod persistence;
@@ -92,10 +93,13 @@ struct Model {
     discovery_progress: Option<(nexus_engine::discovery::Stage, usize, usize)>,
     confirming: bool,
     cancel: Option<oneshot::Sender<()>>,
+    control: Option<tokio::sync::mpsc::Sender<Control>>,
     report: Option<Report>,
     entries: VecDeque<Entry>,
     log: Option<PathBuf>,
     protocol: Option<ProtocolLog>,
+    advance_log: Option<advance_log::Log>,
+    logged_stop_after: bool,
     dragging: bool,
 }
 
@@ -383,17 +387,22 @@ impl Model {
         {
             self.mark_verified(config);
         }
-        if self
-            .report
-            .is_none_or(|prev| prev.stage != report.stage || prev.fault != report.fault)
-        {
-            self.record(&format!("{:?}", report.stage), report.fault);
+        if self.report.is_none_or(|prev| {
+            prev.stage != report.stage
+                || prev.fault != report.fault
+                || prev.control_fault != report.control_fault
+        }) {
+            self.record(
+                &format!("{:?}", report.stage),
+                report.fault.or(report.control_fault),
+            );
         }
         self.report = Some(report);
         self.queue.update(report);
         if self.queue.active.is_none() {
             self.log_callback_summary(&report);
             self.cancel = None;
+            self.control = None;
             if !self.queue.paused {
                 self.config = None;
             }
@@ -772,6 +781,7 @@ async fn start(
 #[tauri::command]
 fn stop_after(state: State<Shared>) {
     let mut s = state.lock().unwrap();
+    s.logged_stop_after = true;
     s.queue.stop_after();
     if s.queue.active.is_none() {
         s.config = None;
@@ -779,11 +789,27 @@ fn stop_after(state: State<Shared>) {
     s.record("QueueStopped", None);
 }
 #[tauri::command]
+fn pause(state: State<Shared>, id: u64) {
+    state.lock().unwrap().control_transfer(id, Control::Pause);
+}
+#[tauri::command]
+fn resume(state: State<Shared>, id: u64) {
+    state.lock().unwrap().control_transfer(id, Control::Resume);
+}
+#[tauri::command]
 fn cancel(state: State<Shared>, id: u64) {
     state.lock().unwrap().cancel_transfer(id);
 }
 
 impl Model {
+    fn control_transfer(&mut self, id: u64, cmd: Control) {
+        if self.queue.active != Some(id) || self.closing || self.confirming {
+            return;
+        }
+        if let Some(tx) = &self.control {
+            let _ = tx.try_send(cmd);
+        }
+    }
     fn cancel_transfer(&mut self, id: u64) {
         // A click from the previous snapshot may arrive during terminal sync.
         // Honor it for that row without stopping an unrelated later transfer.
@@ -794,6 +820,7 @@ impl Model {
         if self.queue.active.is_none() {
             self.config = None;
         }
+        self.control = None;
         if let Some(tx) = self.cancel.take() {
             let _ = tx.send(());
         }
@@ -818,10 +845,16 @@ async fn shutdown(shared: &Shared) -> bool {
         let _ = stop.send(());
         finished = done.await.is_ok();
     }
+    let log = shared.lock().unwrap().advance_log.take();
     let worker = std::mem::take(&mut shared.lock().unwrap().persistence);
-    tokio::task::spawn_blocking(move || worker.shutdown())
-        .await
-        .unwrap_or(false)
+    tokio::task::spawn_blocking(move || {
+        if let Some(log) = log {
+            log.finish()
+        }
+        worker.shutdown()
+    })
+    .await
+    .unwrap_or(false)
         && finished
 }
 
@@ -836,6 +869,7 @@ fn main() {
             let prefs=prefs_path.as_deref().and_then(Saved::load).unwrap_or_default();
             let mut s = Model {
                 prefs_path,prefs,persistence,queue,
+                advance_log:log.as_deref().and_then(advance_log::Log::new),
                 protocol: log
                     .as_ref()
                     .and_then(|path| ProtocolLog::new(path.with_file_name("protocol.log"))),
@@ -908,7 +942,7 @@ fn main() {
             inventory::check_console, inventory::cancel_console_check, receiver_logs::receiver_logs,
             choose,
             cancel_scan, preferences, save_settings, results, include, edit, start, stop_after,
-            cancel
+            pause, resume, cancel
         ])
         .run(tauri::generate_context!())
         .expect("Cannot start the PKG Nexus desktop window");

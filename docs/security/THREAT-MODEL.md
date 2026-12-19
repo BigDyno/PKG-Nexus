@@ -1,4 +1,4 @@
-# Threat model for v1.1.1
+# Threat model for v1.2.0
 
 The protected assets are the selected package, unrelated PC files, network credentials, console state, private filenames and availability of the sender. The operator, local Windows installation and build chain are trusted. LAN hosts, HTTP inputs, received JSON and package metadata may be hostile.
 
@@ -26,7 +26,8 @@ The protected assets are the selected package, unrelated PC files, network crede
 | Credential or URL leakage | Local-only diagnostics, strict field allowlist, no server path based on names | Windows may authenticate to user-selected UNC storage. RPI may persist the temporary URL. Opt-in logs reveal task IDs, timing and transfer sizes. |
 | Link loops and excessive scans | Native input, root-to-leaf checks, reparse exclusion, one bounded worker, limits on paths, visits, directories and matches | OS calls on unavailable drives may block. Trust storage providers and share configuration. |
 | Substitution between scan and start | Recheck handle identity, size, timestamps and header. Pin the validated handle for transfer. | Same-identity edits that preserve all checked fields can evade detection. A hostile SMB server can misreport identity. |
-| Stale UI, duplicate submit or premature advancement | Revision checks, protected active row, single active slot, per-run destination, explicit retry, manual default or opt-in repeated byte checks and bounded draining | A human or the experimental policy can advance too early. RPI can report progress without a completed installation. |
+| Stale UI, duplicate submission or premature progression | Single active slot, revision and destination checks, durable intent and terminal acknowledgment, explicit retry, manual default, delayed verification and bounded drain | Receiver completion does not guarantee installation. |
+| Saved queue disclosure or stale sources | Local storage lock, bounded snapshots, backup review, file identity checks, no automatic restart | Local readers may see paths, destinations and task IDs. Protect the application data directory. |
 | Preferences disclosure or tampering | Local versioned settings, lexical validation, no startup network or share access, runtime subnet checks | The profile contains private addresses and a folder path. Local account access allows tampering. Review settings before use. |
 | Malicious SFO, encrypted payloads or malformed images | [Preview limits](../architecture/EMBEDDED-METADATA.md), checked extents, one read worker, UTF-8 filtering, strict IDs, fresh still PNGs, static fallback | Hostile files can waste bounded CPU or hold a network read. Avoid trusting displayed titles and images as proof of identity. |
 | Folder reveal and copying | Queue ID lookup, read-only recheck before Explorer, fixed executable, no shell or clipboard read | Parent folders reach the webview. Windows may remember paths and clipboard contents. A share can disappear after recheck. |

@@ -75,17 +75,21 @@ The [flatZ handler](https://github.com/flatz/ps4_remote_pkg_installer/blob/maste
 
 In manual mode at 100%, the server allows one second for late callbacks, closes admission, then waits at most four seconds for already accepted requests. Expiry aborts the server and produces an uncertain outcome. A clean drain yields **Transfer reported complete**. These time bounds limit resource use and do not establish console finality. If another item is pending, **Confirm & continue** requires an operator check. The old URL expires even if confirmation is delayed. A five-second rolling rate uses HTTP body bytes, separate from receiver totals.
 
-### Experimental progression in v0.2.1
+### Automatic progression in v1.2.0
 
 [PS Package Pusher](https://github.com/pinkyBOZZ/PS-Package-Pusher) describes a queue with progress polling and error handling. [Loopayeh](https://github.com/Loopayeh/pkg-sender) describes serial PS4 submissions. Neither description establishes a reliable V3.58 URL-release signal. The flatZ response and available V3.58 evidence support transfer accounting only. The following timing and policy are local experimental choices.
 
-Manual remains the default. With explicit automatic opt-in, keep serving for four extra seconds and poll the same task again before normal grace and drain. A lower second sample resumes tracking. A missing or invalid response stops with uncertainty. Explicit console errors fail the task. Advance only after two full received/total pairs matching the selected file size, at least that many HTTP body bytes produced, no local 404s and successful drain. Partial evidence requires manual review. Overlapping requests can inflate PC counts, so the gate cannot prove delivery or installation. Later callbacks can still fail.
+Manual confirmation remains the default. Opt-in progression polls the same task again after four seconds. A lower reading returns to tracking. Missing verification, a receiver error, a local 404 or a failed drain stops progression. The general path checks exact full-file counters twice and sufficient aggregate HTTP production.
 
-The desktop consumes the terminal report and reserves the next slot under the same mutex. The current revision must match the start revision, cancellation or stopping invalidates progression, and the destination is rebuilt from the captured configuration with fresh interface validation. A stale cancel command cannot affect the next row. No new RPI calls beyond the existing progress operation were introduced.
+Only a confirmed rawblue33 V3.58 session uses the enhanced decision. Receiver counters must match the authorized file, a validated update image or a corroborated remainder. Separate bounded interval unions track unique production and clean or interrupted responses by live segment. Retries cover their actual ranges. A retained prefix requires a controlled pause, supported prior production and a matching restart. A revised total must identify the same file position. The frozen sample can lag. No post-terminal body production is allowed. Ambiguous state words can require up to two extra delayed reads. Unresolved gaps, contradictory data and accounting exhaustion prevent advancement even with diagnostics off.
+
+Pause and Resume post `pause_task` and `resume_task` for the active task. They retain the listener and open source during the live session. No restart credentials are saved. Support is established by operation and is physically verified on rawblue33 V3.58.
+
+The desktop durably records intent before submission, tracks acceptance and waits for a terminal storage acknowledgment before reserving a successor. Revision, destination, mode, stopping, cancellation, unresolved outcomes and retry permissions are checked independently of engine eligibility. A stale cancel command cannot affect the next row.
 
 Overall progress weights finished and active shares by package size. Skipped items are excluded and unsuccessful items count as outstanding in full. Receiver byte rate since submission, or finished bytes divided by accumulated duration, estimates remaining transfer time. Duration ends at the reported 100% sample and excludes verification and drain. HTTP throughput retains its independent rolling counter. Taskbar updates use the native window API. Optional completion uses a local message dialog with counts only.
 
-Version 1 preferences are replaced via a temporary file in local app data. Missing auto-advance and notification preferences default to false. Missing automatic Console Check preference defaults to true. Loading checks structure, private addresses, port, profile and folder syntax without opening the folder. The preferred interface must still be present to start. No queue, task history or tracing preference is restored. Closing during transfer or confirmation triggers a native warning.
+Preferences and queue state are separate. Preferences default to manual progression, notifications off and automatic Console Check on. Session diagnostics always start off. The storage worker uses a single-owner lock, versioned queue snapshots and a backup. Recovery validates the stored generation and file identity. Pending rows can be restored, settled queues can clear and ambiguous attempts require review. Conflicting or damaged storage may require backup review. Unsupported data is protected. Restoration never initiates a transfer. A user-authorized restart is a new submission.
 
 ## Reference review
 
@@ -101,14 +105,14 @@ Reviewed public snapshots on 2026-12-12. Links pin the GitHub trees examined. No
 
 ## Compatibility matrix
 
-Version 1.1.1 changes the Windows toolchain and embeds the WebView2 loader. The receiver implementation is unchanged. The [physical record](../release/PHYSICAL-VALIDATION.md) distinguishes the operator's 1.1.1 regression and clean Windows checks from the earlier MSVC experiment. No new receiver versions were confirmed.
+Version 1.2.0 retains the static WebView2 loader. See the [physical record](../release/PHYSICAL-VALIDATION.md) for the tested queue and receiver boundaries.
 
 The [original protocol](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/README) and [handler table](https://github.com/flatz/ps4_remote_pkg_installer/blob/master/server.c) establish the classic POST operations. The [3.58 captures](https://github.com/pinkyBOZZ/PS-Package-Pusher/tree/b33b3267fa4eada7c999510e42b3b7effb0b644c/tests/fixtures/rpi-3.58) provide independent evidence for the lookup and progress fields. The operator confirmed a single v0.1.2 transfer on V3.58. The operator also confirmed automatic progression through two packages on v0.2.1.
 
 | Receiver | PKG Nexus profile | Port | Evidence |
 | --- | --- | --- | --- |
-| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
-| flatz v1.02 | Classic | 12800 | Native discovery confirmed before stable promotion. Earlier transfers tested on PS4 Pro. |
+| rawblue33 V3.58 | rawblue33 | 12801 | Recommended. Discovery and transfers tested. Six-row queue, native pause/resume and automatic progression through games and updates physically validated. |
+| flatz v1.02 | Classic | 12800 | Earlier PS4 Pro discovery and transfer tests. Whole-file progression checks only. Native pause/resume and unattended update sequencing unverified. |
 | rawblue33 V3.53 | rawblue33 | 12801 is the profile default. Verify on receiver. | Hardware unverified. |
 | Other versions and forks | As applicable | Verify on receiver | Unverified. |
 
