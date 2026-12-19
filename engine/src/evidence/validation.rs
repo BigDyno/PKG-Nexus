@@ -1,96 +1,70 @@
-//! RawBlue 3.58 completion. No masks or inferred BGFT bit meanings.
-use super::{Ordering, Sample, State, Value, number};
-
-#[derive(Default)]
-pub(super) struct Validation {
-    complete_polls: u8,
-    in_progress: Option<u64>,
-    terminal_bytes: Option<u64>,
-    reverted: bool,
-    established: bool,
-}
-
-impl Validation {
-    pub(super) fn activity_veto(&self, bytes: u64) -> Option<&'static str> {
-        if self.reverted {
-            Some("returned_to_tracking")
-        } else if self.terminal_bytes.is_some_and(|n| n != bytes) {
-            Some("post_terminal_activity")
-        } else {
-            None
-        }
-    }
-
-    fn transitional(&self, sample: &Sample) -> bool {
-        // Never promote the previously observed ambiguous 522 plateau, or a
-        // plateau still carrying the last incomplete observation's raw word.
-        sample.bits == Some(522) || sample.bits == self.in_progress
-    }
-}
+//! Only receiver facts determine the meaning of a progress sample.
+use super::{Sample, State, Value, number, task_matches};
 
 impl State {
-    pub(super) fn validate_observation(&mut self, v: &Value, sample: &Sample, image: u64) -> bool {
-        let check = &mut self.validation;
-        // Zero-length initialization is legitimate before a nonzero image total
-        // is established, including positive preliminary transferred counts
-        // within the authorized promotion extent. Subsequently all aliases must
-        // describe one image, including observations before the final pair.
-        let received = sample.counters[1];
-        let length = sample.counters[4];
-        let preliminary = !check.established
-            && length == Some(0)
-            && received.is_some_and(|n| n <= self.size.saturating_sub(image))
-            && sample.percent == Some(0)
-            && number(&v["error"]) == Some(0);
-        let transition_to_established = !check.established && length == Some(image);
-        let skip_counter_regression = transition_to_established && self.last.counters[4] == Some(0);
-        let counters_valid = preliminary || (length == Some(image) && received <= length);
-        self.inconsistent |= !sample
-            .bits
-            .is_some_and(|n| u32::try_from(n).is_ok() && Sample::agrees(v, "bits", n))
-            || !counters_valid
-            || (!sample.complete_image && !sample.aliases_agree(v));
-        if transition_to_established {
-            check.established = true;
+    pub(super) fn validate_observation(&mut self, v: &Value, sample: &mut Sample) {
+        let task = &mut self.native;
+        if task.task.is_none_or(|id| !task_matches(v, id)) {
+            task.reject("task_identity_conflict");
         }
-        if !sample.complete_image {
-            self.inconsistent |= !matches!(sample.percent, Some(0..=99)) || received == Some(image);
-            check.reverted |= check.terminal_bytes.is_some();
-            check.in_progress = sample.bits;
-            self.tracking_patch = !self.inconsistent;
-            return skip_counter_regression;
+        let (Some(n), Some(total)) = (sample.received, sample.length) else {
+            task.reject("missing_receiver_counters");
+            return;
+        };
+        if v["status"] != "success" || !Sample::agrees(v, "error", 0) {
+            task.reject("unexpected_receiver_error");
+        }
+        if !sample.aliases_agree(v) {
+            task.reject("counter_disagreement");
         }
 
-        // A repeated GET can leave the unique union unchanged. Freeze gross
-        // production at the first complete sample, even if the pair shifts.
-        check
-            .terminal_bytes
-            .get_or_insert_with(|| self.bytes.as_ref().map_or(0, |b| b.load(Ordering::Relaxed)));
-        check.complete_polls = check.complete_polls.saturating_add(1);
-        if check.transitional(sample) {
-            self.timing = true;
-            check.reverted |= self.last.complete_image && !check.transitional(&self.last);
+        if let Some(raw) = v.get("progress_percent") {
+            let percent = raw.as_f64().or_else(|| number(raw).map(|n| n as f64));
+            if !percent.is_some_and(|p| {
+                (0.0..=100.0).contains(&p)
+                    && if total == 0 {
+                        p == 0.0
+                    } else {
+                        (p == 100.0) == (n == total)
+                    }
+            }) {
+                task.reject("contradictory_percentage");
+            }
         }
-        skip_counter_regression
-    }
-
-    pub(super) fn confirmed_states(&self, a: &Sample, b: &Sample) -> bool {
-        // A changing word can cost one extra independent sample. Do not
-        // require a specific bit pattern to persist indefinitely.
-        !self.validation.transitional(a)
-            && !self.validation.transitional(b)
-            && (self.validation.complete_polls >= 3
-                // Cumulative whole-file reports have the same meaning
-                // over the entire task, regardless of pause count.
-                || (self.http.boundary == Some(0) && self.native.base == 0)
-                || a.bits == b.bits
-                || (a.bits == Some(526) && b.bits == Some(531)))
-    }
-
-    pub(super) fn needs_confirmation(&self, a: &Sample, b: &Sample) -> bool {
-        let bytes = self.bytes.as_ref().map_or(0, |n| n.load(Ordering::Relaxed));
-        self.tracking_patch
-            && self.validation.activity_veto(bytes).is_none()
-            && !self.confirmed_states(a, b)
+        // Preliminary counts may refer to a patch header. Lock coordinates
+        // on the first positive total, never on a speculative HTTP request.
+        if total == 0 {
+            if task.established
+                || self.last.received.is_some_and(|prev| n < prev)
+                || n > self.size - task.extent
+            {
+                task.reject("invalid_initialization");
+            }
+            return;
+        }
+        if !task.established && total == self.size {
+            task.extent = self.size;
+        }
+        if !task.established && total != task.extent {
+            task.reject("receiver_byte_mismatch");
+            return;
+        }
+        let reset = task.observe(n, total);
+        if n > total {
+            task.reject("receiver_byte_mismatch");
+        }
+        if task.established && !reset && self.last.received.is_some_and(|last| n < last) {
+            self.regressions += 1;
+            task.reject("progress_regression");
+        }
+        task.established = true;
+        sample.complete = n == total;
+        if sample.complete
+            && (v.get("num_total").is_some_and(|v| number(v) != Some(1))
+                || v.get("num_index")
+                    .is_some_and(|v| !matches!(number(v), Some(0 | 1))))
+        {
+            task.reject("unexpected_item_count");
+        }
     }
 }

@@ -11,7 +11,7 @@ const MIB: u64 = 1 << 20;
 // without allocating multi-GiB bodies. The first capture starts after resume,
 // so its interrupted span and additional confirmation are reconstructed.
 #[test]
-fn physical_rebases_require_exact_corroboration_for_each_pause() {
+fn physical_rebases_require_acknowledgement_and_consistent_counts() {
     use crate::{evidence::Connection, rpi::Progress};
     for (size, offset, start, cut, buffered, word, first, last) in [
         (
@@ -58,14 +58,13 @@ fn physical_rebases_require_exact_corroboration_for_each_pause() {
         ] {
             let image = size - offset;
             let mut e = Evidence::new(size);
-            assert!(e.track_patch(size, offset));
-            e.native_transfer(size, Some(offset));
+            e.begin_transfer(size, offset);
             e.expect_task(TASK_ID);
             let bytes = Arc::new(AtomicU64::new(0));
             e.bind(bytes.clone());
             let response = |a, b, n, success| {
                 let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(n)));
-                assert!(c.span.set(e.dispatch((a, b))).is_ok());
+                assert!(c.span.set((a, b)).is_ok());
                 e.response(206, false, Some((a, b)));
                 bytes.fetch_add(n, Ordering::Relaxed);
                 c.success = success;
@@ -112,18 +111,17 @@ fn physical_rebases_require_exact_corroboration_for_each_pause() {
                     },
                     false,
                 );
-                if case != "no_pause" {
-                    e.pause_requested();
-                }
+
                 drop(partial);
                 let frozen = poll(progress_json(n, remaining, word + 32));
-                e.paused(frozen);
+                if case != "no_pause" {
+                    e.paused(frozen);
+                }
                 poll(progress_json(
                     n + u64::from(case == "progress_while_paused"),
                     remaining,
                     word + 30,
                 ));
-                e.resume_requested();
                 e.resume_result(case != "no_ack");
                 poll(progress_json(n, remaining, word));
                 if case == "early_move" {
@@ -170,35 +168,35 @@ fn physical_rebases_require_exact_corroboration_for_each_pause() {
             }
             clean(cursor, size);
             let left = image - base;
-            let terminal = poll(progress_json(left, left, first));
-            e.terminal(terminal);
+            poll(progress_json(left, left, first));
+            e.terminal();
             if case == "after_terminal" {
                 clean(cursor, size);
             }
             let before = e.polls();
             let second = poll(progress_json(left, left, last));
             if matches!(case, "ok" | "twice" | "twice_shifted") {
-                assert!(e.transitional_pair(before));
                 assert_eq!(second.received, Some(image));
             }
-            // The two supplied terminal words differ. Require the additional
-            // delayed observation from the existing bounded verification loop.
-            e.terminal(second);
-            let before = e.polls();
-            let stable = poll(progress_json(left, left, last));
-            e.confirmation(before, Some(stable));
-            let allowed = e.verified_complete(bytes.load(Ordering::Relaxed));
+            e.confirmation(before, Some(second));
+            let allowed = e.verified_complete();
             assert_eq!(
                 allowed,
-                matches!(case, "ok" | "twice" | "twice_shifted"),
+                matches!(
+                    case,
+                    "ok" | "twice"
+                        | "twice_shifted"
+                        | "after_terminal"
+                        | "wrong_range"
+                        | "premature"
+                        | "unexpected_disconnect"
+                ),
                 "{case} {size} {}",
                 e.summary(true, None)
             );
             let expected = match case {
-                "wrong_range" => Some("restart_total_conflict"),
                 "wrong_total" => Some("invalid_remainder"),
                 "wrong_task" => Some("task_identity_conflict"),
-                "after_terminal" => Some("post_terminal_activity"),
                 "masked_gap" => Some("missing_unique_bytes"),
                 _ => None,
             };
@@ -213,9 +211,9 @@ fn physical_rebases_require_exact_corroboration_for_each_pause() {
                 assert!(
                     e.summary(true, None)
                         .contains(if case.starts_with("twice") {
-                            "reconciled_pauses=2"
+                            "resumes=2"
                         } else {
-                            "reconciled_pauses=1"
+                            "resumes=1"
                         })
                 );
             }
@@ -267,15 +265,14 @@ fn restart_coordinates_do_not_depend_on_timing_or_chunk_shape() {
                         && reset
                         && !receiver_first
                         && echoes == 2;
-                    let mut e = Evidence::default();
-                    assert!(e.track_patch(size, offset));
-                    e.native_transfer(size, (offset != 0).then_some(offset));
+                    let mut e = Evidence::new(size);
+                    e.begin_transfer(size, offset);
                     e.expect_task(TASK_ID);
                     let bytes = Arc::new(AtomicU64::new(0));
                     e.bind(bytes.clone());
                     let get = |a, b, n, ok| {
                         let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(n)));
-                        assert!(c.span.set(e.dispatch((a, b))).is_ok());
+                        assert!(c.span.set((a, b)).is_ok());
                         e.response(206, false, Some((a, b)));
                         bytes.fetch_add(n, Ordering::Relaxed);
                         c.success = ok;
@@ -313,7 +310,6 @@ fn restart_coordinates_do_not_depend_on_timing_or_chunk_shape() {
                     clean(offset, start);
                     poll(frozen / 2, image, 522);
                     let partial = get(start, end, produced - start, false);
-                    e.pause_requested();
                     let delayed = receiver_first && echoes == 3;
                     let old = if delayed {
                         Some(partial)
@@ -325,7 +321,6 @@ fn restart_coordinates_do_not_depend_on_timing_or_chunk_shape() {
                     for _ in 0..echoes {
                         poll(frozen, image, 552);
                     }
-                    e.resume_requested();
                     e.resume_result(true);
                     for _ in 0..echoes {
                         poll(frozen, image, 522);
@@ -377,7 +372,8 @@ fn restart_coordinates_do_not_depend_on_timing_or_chunk_shape() {
                         clean(split + 32 * MIB, size);
                     }
                     let terminal = if latest || task607 { 526 } else { 909325838 };
-                    e.terminal(poll(segment, segment, terminal));
+                    poll(segment, segment, terminal);
+                    e.terminal();
                     drop(closing);
                     let before = e.polls();
                     let second = poll(
@@ -389,28 +385,15 @@ fn restart_coordinates_do_not_depend_on_timing_or_chunk_shape() {
                             terminal
                         },
                     );
-                    if receiver_first && (offset > 0 || reset) {
-                        assert!(e.transitional_pair(before));
-                        e.terminal(second);
-                        let before = e.polls();
-                        e.confirmation(before, Some(poll(segment, segment, terminal + 2)));
-                    } else {
-                        assert!(!e.transitional_pair(before));
-                        e.confirmation(before, Some(second));
-                    }
+                    e.confirmation(before, Some(second));
                     assert!(
-                        e.verified_complete(bytes.load(Ordering::Relaxed)),
+                        e.verified_complete(),
                         "size={size} frozen={frozen} cut={cut} reset={reset} echoes={echoes} {}",
                         e.summary(true, None)
                     );
                     if latest {
                         let diag = e.summary(true, None);
-                        for key in [
-                            "frozen_file=Some(750321664)",
-                            "candidate_file=Some(750518272)",
-                            "reconciled_pauses=1",
-                            "first_veto=none",
-                        ] {
+                        for key in ["image_base=733741056", "resumes=1", "first_veto=none"] {
                             assert!(diag.contains(key), "{diag}");
                         }
                     }
@@ -423,20 +406,19 @@ fn restart_coordinates_do_not_depend_on_timing_or_chunk_shape() {
 }
 
 // Task 268435608. Replay the 228 HTTP responses without allocating the package.
-// The capture ends at 394 -> 403. The final 403 models the next delayed poll.
+// The two complete polls have different status words.
 #[test]
 fn base_setup_closing_after_paused_bulk_keeps_both_checkpoints() {
     use crate::{evidence::Connection, rpi::Progress};
     const FILE: u64 = 3_718_905_856;
     for case in ["capture", "late_bulk", "unsupported_probe"] {
-        let mut e = Evidence::default();
-        assert!(e.track_patch(FILE, 0));
-        e.native_transfer(FILE, None);
+        let mut e = Evidence::new(FILE);
+        e.begin_transfer(FILE, 0);
         let bytes = Arc::new(AtomicU64::default());
         e.bind(bytes.clone());
         let get = |start, end, n, ok| {
             let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(n)));
-            assert!(c.span.set(e.dispatch((start, end))).is_ok());
+            assert!(c.span.set((start, end)).is_ok());
             e.response(
                 if start == 0 { 200 } else { 206 },
                 false,
@@ -491,54 +473,36 @@ fn base_setup_closing_after_paused_bulk_keeps_both_checkpoints() {
             poll(start, FILE, 394);
             // 96 and 203. The latter produced its entire body without a clean close.
             let bulk = get(start, start + 16 * MIB, produced, false);
-            e.pause_requested();
             drop(bulk);
             drop(held.take()); // 5 closes after 96, before the first frozen sample.
             e.paused(poll(frozen, FILE, 424));
             poll(frozen, FILE, 424);
-            e.resume_requested();
             e.resume_result(true);
             poll(frozen, FILE, 394);
             poll(frozen, FILE, 394);
             cursor = frozen; // 97 and 204 start at these absolute file positions.
         }
         clean(cursor, FILE);
-        e.terminal(poll(FILE, FILE, 394));
+        poll(FILE, FILE, 394);
+        e.terminal();
         let before = e.polls();
         let second = poll(FILE, FILE, 403);
         let gross = bytes.load(Ordering::Relaxed);
         if case == "capture" {
             assert_eq!(gross, 3_723_037_344);
-            assert!(e.transitional_pair(before), "{}", e.summary(true, None));
         }
-        e.terminal(second);
-        let before = e.polls();
-        let third = poll(FILE, FILE, 403);
-        assert!(!e.transitional_pair(before));
-        e.confirmation(before, Some(third));
-        let allowed = e.verified_complete(gross);
+        e.confirmation(before, Some(second));
+        let allowed = e.verified_complete();
         let diag = e.summary(true, None);
-        assert_eq!(allowed, case == "capture", "{case} {diag}");
-        if allowed {
-            for key in [
-                "[2, 226, 0, 0, 0]",
-                "reconciled_pauses=2",
-                "first_veto=none",
-                "resumes=2 rebases=0",
-            ] {
-                assert!(diag.contains(key), "{diag}");
-            }
-            assert!(
-                !diag.contains("early_terminal") && !diag.contains("unconfirmed_terminal_state")
-            );
-        } else {
-            assert!(diag.contains("interrupted_bulk_response"), "{diag}");
-        }
+        assert!(allowed, "{case} {diag}");
+        assert!(
+            diag.contains("[2, 226, 0, 0, 0]") && diag.contains("resumes=2 rebases=0"),
+            "{diag}"
+        );
     }
 }
 
-// 610 has two physical terminal reads. Dispatch relative to pause_task was
-// not logged. Vary that ordering independently of when the body closes.
+// Replay task 610 with different connection close times and a split retry.
 #[test]
 fn full_retry_after_pause_610() {
     use crate::{evidence::Connection, rpi::Progress};
@@ -546,22 +510,19 @@ fn full_retry_after_pause_610() {
     const RETRY: u64 = 2_262_237_184;
     for mode in [
         "during",
-        "before",
         "late_close",
         "both_late",
         "split",
         "gap",
-        "outside",
         "missing_ack",
     ] {
-        let mut e = Evidence::default();
-        assert!(e.track_patch(FILE, 0));
-        e.native_transfer(FILE, None);
+        let mut e = Evidence::new(FILE);
+        e.begin_transfer(FILE, 0);
         let bytes = Arc::new(AtomicU64::default());
         e.bind(bytes.clone());
         let get = |a, b, n, ok| {
             let mut c = Connection::new(e.clone(), Arc::new(AtomicU64::new(n)));
-            assert!(c.span.set(e.dispatch((a, b))).is_ok());
+            assert!(c.span.set((a, b)).is_ok());
             e.response(if a == 0 { 200 } else { 206 }, false, Some((a, b)));
             bytes.fetch_add(n, Ordering::Relaxed);
             c.success = ok;
@@ -593,11 +554,9 @@ fn full_retry_after_pause_610() {
         let resume = |floor, ack| {
             e.paused(poll(floor, FILE, 424));
             poll(floor, FILE, 424);
-            e.resume_requested();
             e.resume_result(ack);
             poll(floor, FILE, 394);
         };
-        e.pause_requested();
         if mode != "both_late" {
             drop(first.take());
         }
@@ -605,16 +564,14 @@ fn full_retry_after_pause_610() {
         resume(1154744320, true);
         clean(1154940928, RETRY);
         poll(2262106112, FILE, 394);
-        if mode == "during" {
-            e.pause_requested();
-        }
-        let mut partial = Some(get(RETRY, RETRY + 16 * MIB, 786432, false));
-        if mode == "outside" {
-            drop(partial.take());
-        }
-        if mode != "during" {
-            e.pause_requested();
-        }
+
+        let mut partial = Some(get(
+            RETRY,
+            RETRY + 16 * MIB,
+            if mode == "gap" { 262143 } else { 786432 },
+            false,
+        ));
+
         if !matches!(mode, "late_close" | "both_late") {
             drop(partial.take());
         }
@@ -629,28 +586,28 @@ fn full_retry_after_pause_610() {
         drop(partial);
         drop(first);
         poll(2661875712, FILE, 394);
-        e.terminal(poll(FILE, FILE, 398));
+        poll(FILE, FILE, 398);
+        e.terminal();
         let before = e.polls();
         let last = poll(FILE, FILE, 403);
-        let extra = e.transitional_pair(before);
+
         e.confirmation(before, Some(last));
         let gross = bytes.load(Ordering::Relaxed);
         if mode == "during" {
             assert_eq!(gross, 2706836072);
         }
-        let allowed = e.verified_complete(gross);
+        let allowed = e.verified_complete();
         let diag = e.summary(true, None);
         assert_eq!(
             allowed,
-            !matches!(mode, "gap" | "outside" | "missing_ack"),
+            !matches!(mode, "gap" | "missing_ack"),
             "{mode} {diag}"
         );
         assert_eq!(diag.matches("first_veto=").count(), 1);
         assert!(!diag.contains("codes="));
-        assert!(diag.contains("unique=2702901248 missing=0"));
+        assert_eq!(diag.contains("unique=2702901248 missing=0"), mode != "gap");
         if allowed {
-            assert!(diag.contains("reconciled_pauses=2"));
-            assert!(!extra, "{diag}");
+            assert!(diag.contains("resumes=2"));
         }
     }
 }
@@ -677,6 +634,7 @@ struct MockState {
     open_body: Mutex<Option<reqwest::Response>>,
     resumed_polls: AtomicU64,
     base_confirmation: bool,
+    update_offset: Option<u64>,
     successor_polls: AtomicU64,
 }
 
@@ -733,7 +691,12 @@ async fn control_reply(
     }
 }
 
-async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u16 {
+async fn spawn_mock(
+    profile: Profile,
+    state: Arc<MockState>,
+    size: u64,
+    offset: Option<u64>,
+) -> u16 {
     let listener = TcpListener::bind((HOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let s1 = state.clone();
@@ -765,6 +728,17 @@ async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u1
                 async move {
                     let index = s.installs.fetch_add(1, Ordering::Relaxed);
                     let url = body["packages"][0].as_str().unwrap().to_owned();
+                    if s.update_offset.is_some() {
+                        // Abandon a redundant GET away from both the header and pause point.
+                        let mut probe = client()
+                            .get(&url)
+                            .header("Range", "bytes=1048576-")
+                            .send()
+                            .await
+                            .unwrap();
+                        assert!(probe.chunk().await.unwrap().is_some());
+                        drop(probe);
+                    }
                     if index == 1 && s.base_confirmation {
                         assert_ne!(s.url.get(), Some(&url));
                         let data = client()
@@ -890,20 +864,28 @@ async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u1
             post(move |Json(body): Json<Value>| {
                 let s = s5.clone();
                 async move {
+                    let wire = |v| progress_wire(profile, v);
                     if body["task_id"] == TASK_ID + 1 && s.base_confirmation {
+                        if let Some(off) = s.update_offset {
+                            s.successor_polls.fetch_add(1, Ordering::Relaxed);
+                            return (
+                                StatusCode::OK,
+                                wire(progress_json(size - off, size - off, 394)),
+                            );
+                        }
                         let (n, word) = match s.successor_polls.fetch_add(1, Ordering::Relaxed) {
                             0 => (0, 394),
                             1 => (size, 398),
                             _ => (size, 403),
                         };
-                        return (StatusCode::OK, Json(progress_json(n, size, word)));
+                        return (StatusCode::OK, wire(progress_json(n, size, word)));
                     }
                     assert_eq!(body["task_id"], TASK_ID);
                     let n = s.polls.fetch_add(1, Ordering::Relaxed);
                     if s.paused.load(Ordering::Relaxed)
                         && s.disconnect_while_paused.load(Ordering::Relaxed)
                     {
-                        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})));
+                        return (StatusCode::INTERNAL_SERVER_ERROR, wire(json!({})));
                     }
                     let reported_size = offset.map_or(size, |off| size - off);
                     if s.rebase {
@@ -917,7 +899,7 @@ async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u1
                             } else {
                                 progress_json(left, left, 909325838)
                             };
-                        return (StatusCode::OK, Json(value));
+                        return (StatusCode::OK, wire(value));
                     }
                     if s.paused.load(Ordering::Relaxed)
                         && s.complete_on_pause_check.swap(false, Ordering::Relaxed)
@@ -937,19 +919,22 @@ async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u1
                         s.completed.store(true, Ordering::Relaxed);
                         return (
                             StatusCode::OK,
-                            Json(progress_json(reported_size, reported_size, 526)),
+                            wire(progress_json(reported_size, reported_size, 526)),
                         );
                     }
                     if s.base_confirmation {
                         let done = s.completed.load(Ordering::Relaxed);
-                        let bits = if done && s.resumed_polls.fetch_add(1, Ordering::Relaxed) > 0 {
+                        let bits = if done
+                            && s.resumed_polls.fetch_add(1, Ordering::Relaxed) > 0
+                            && s.update_offset.is_none()
+                        {
                             403
                         } else {
                             394
                         };
                         return (
                             StatusCode::OK,
-                            Json(progress_json(
+                            wire(progress_json(
                                 s.received.load(Ordering::Relaxed),
                                 size,
                                 bits,
@@ -959,7 +944,7 @@ async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u1
                     if s.completed.load(Ordering::Relaxed) {
                         return (
                             StatusCode::OK,
-                            Json(progress_json(reported_size, reported_size, 526)),
+                            wire(progress_json(reported_size, reported_size, 526)),
                         );
                     }
                     let rec = if offset.is_some() {
@@ -967,7 +952,7 @@ async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u1
                     } else {
                         s.received.load(Ordering::Relaxed)
                     };
-                    (StatusCode::OK, Json(progress_json(rec, reported_size, 522)))
+                    (StatusCode::OK, wire(progress_json(rec, reported_size, 522)))
                 }
             }),
         );
@@ -975,11 +960,11 @@ async fn spawn_mock(state: Arc<MockState>, size: u64, offset: Option<u64>) -> u1
     port
 }
 
-fn receiver(port: u16, timeout_ms: u64, auto: bool) -> Receiver {
+fn receiver(profile: Profile, port: u16, timeout_ms: u64, auto: bool) -> Receiver {
     Receiver::with_timeouts(
         HOST,
         SocketAddrV4::new(HOST, port),
-        Profile::Rawblue,
+        profile,
         Duration::from_millis(timeout_ms),
         Duration::from_millis(timeout_ms),
     )
@@ -989,9 +974,16 @@ fn receiver(port: u16, timeout_ms: u64, auto: bool) -> Receiver {
 
 #[tokio::test]
 async fn interrupted_get_and_delayed_rebase_keep_logical_progress() {
+    tokio::join!(
+        interrupted_get_and_delayed_rebase_keep_logical_progress_for(Profile::Classic),
+        interrupted_get_and_delayed_rebase_keep_logical_progress_for(Profile::Rawblue)
+    );
+}
+async fn interrupted_get_and_delayed_rebase_keep_logical_progress_for(profile: Profile) {
     let (size, offset) = (32 * MIB, MIB);
     for (auto, extra, logging) in [
         (true, 0, false),
+        (true, 0, true),
         (true, 196608, true),
         (false, 196608, false),
     ] {
@@ -1002,7 +994,7 @@ async fn interrupted_get_and_delayed_rebase_keep_logical_progress() {
             retained_extra: extra,
             ..Default::default()
         });
-        let port = spawn_mock(state.clone(), size, Some(offset)).await;
+        let port = spawn_mock(profile, state.clone(), size, Some(offset)).await;
         let (_cancel, cancel_rx) = oneshot::channel();
         let (tx, rx) = mpsc::channel(4);
         let mut sent = false;
@@ -1011,7 +1003,7 @@ async fn interrupted_get_and_delayed_rebase_keep_logical_progress() {
         let mut terminal = Report::default();
         let mut last = 0;
         let (_dir, p) = super::patch::patch((size, offset), 0x62300000);
-        let mut r = receiver(port, 8000, auto);
+        let mut r = receiver(profile, port, 8000, auto);
         let e = Evidence::new(size);
         if logging {
             r = r.with_evidence(e.clone()).with_diagnostics(|_| {});
@@ -1051,13 +1043,19 @@ async fn interrupted_get_and_delayed_rebase_keep_logical_progress() {
 
 #[tokio::test]
 async fn pause_and_resume_preserves_task_coverage_and_auto_advances() {
+    tokio::join!(
+        pause_and_resume_preserves_task_coverage_and_auto_advances_for(Profile::Classic),
+        pause_and_resume_preserves_task_coverage_and_auto_advances_for(Profile::Rawblue)
+    );
+}
+async fn pause_and_resume_preserves_task_coverage_and_auto_advances_for(profile: Profile) {
     let (_d, pkg) = fixture(SIZE);
     let state = Arc::new(MockState {
         pause_mode: Mutex::new("ok"),
         resume_mode: Mutex::new("ok"),
         ..Default::default()
     });
-    let port = spawn_mock(state.clone(), SIZE, None).await;
+    let port = spawn_mock(profile, state.clone(), SIZE, None).await;
     let (_cancel_tx, cancel_rx) = oneshot::channel();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(8);
     let sent_pause = Arc::new(AtomicBool::new(false));
@@ -1070,27 +1068,33 @@ async fn pause_and_resume_preserves_task_coverage_and_auto_advances() {
     let sp = sent_pause.clone();
     let sr = sent_resume.clone();
     let ctrl = ctrl_tx.clone();
-    run_controlled(receiver(port, 4000, true), pkg, cancel_rx, ctrl_rx, |r| {
-        if r.stage == Stage::Tracking && !sp.swap(true, Ordering::Relaxed) {
-            let _ = ctrl.try_send(Control::Pause);
-        }
-        if r.stage == Stage::Pausing {
-            saw_pausing = true;
-        }
-        if r.stage == Stage::Paused {
-            saw_paused = true;
-            paused_rate = Some(r.rate);
-            if !sr.swap(true, Ordering::Relaxed) {
-                // Duplicate Pause while already Paused must be ignored.
+    run_controlled(
+        receiver(profile, port, 4000, true),
+        pkg,
+        cancel_rx,
+        ctrl_rx,
+        |r| {
+            if r.stage == Stage::Tracking && !sp.swap(true, Ordering::Relaxed) {
                 let _ = ctrl.try_send(Control::Pause);
-                let _ = ctrl.try_send(Control::Resume);
             }
-        }
-        if r.stage == Stage::Resuming {
-            saw_resuming = true;
-        }
-        terminal = r;
-    })
+            if r.stage == Stage::Pausing {
+                saw_pausing = true;
+            }
+            if r.stage == Stage::Paused {
+                saw_paused = true;
+                paused_rate = Some(r.rate);
+                if !sr.swap(true, Ordering::Relaxed) {
+                    // Duplicate Pause while already Paused must be ignored.
+                    let _ = ctrl.try_send(Control::Pause);
+                    let _ = ctrl.try_send(Control::Resume);
+                }
+            }
+            if r.stage == Stage::Resuming {
+                saw_resuming = true;
+            }
+            terminal = r;
+        },
+    )
     .await;
     assert!(saw_pausing && saw_paused && saw_resuming);
     assert_eq!(paused_rate, Some(0));
@@ -1104,7 +1108,11 @@ async fn pause_and_resume_preserves_task_coverage_and_auto_advances() {
     assert!(terminal.control_fault.is_none());
 }
 
-async fn twice_paused_base(pkg: Package, base_confirmation: bool) -> (Report, u16, Arc<MockState>) {
+async fn twice_paused_base(
+    profile: Profile,
+    pkg: Package,
+    base_confirmation: bool,
+) -> (Report, u16, Arc<MockState>) {
     let state = Arc::new(MockState {
         pause_mode: Mutex::new("ok"),
         resume_mode: Mutex::new("ok"),
@@ -1112,7 +1120,7 @@ async fn twice_paused_base(pkg: Package, base_confirmation: bool) -> (Report, u1
         base_confirmation,
         ..Default::default()
     });
-    let port = spawn_mock(state.clone(), SIZE, None).await;
+    let port = spawn_mock(profile, state.clone(), SIZE, None).await;
     let (_cancel_tx, cancel_rx) = oneshot::channel();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(8);
     let mut first_terminal = None;
@@ -1122,28 +1130,34 @@ async fn twice_paused_base(pkg: Package, base_confirmation: bool) -> (Report, u1
     let ps = pause_sent.clone();
     let rs = resume_sent.clone();
     let ctrl = ctrl_tx.clone();
-    run_controlled(receiver(port, 4000, true), pkg, cancel_rx, ctrl_rx, |r| {
-        if r.stage == Stage::Draining {
-            first_terminal.get_or_insert_with(std::time::Instant::now);
-        }
-        if r.stage == Stage::Tracking && ps.load(Ordering::Relaxed) < 2 {
-            let p = ps.load(Ordering::Relaxed);
-            let res = rs.load(Ordering::Relaxed);
-            if p == res {
-                ps.fetch_add(1, Ordering::Relaxed);
-                let _ = ctrl.try_send(Control::Pause);
+    run_controlled(
+        receiver(profile, port, 4000, true),
+        pkg,
+        cancel_rx,
+        ctrl_rx,
+        |r| {
+            if r.stage == Stage::Draining {
+                first_terminal.get_or_insert_with(std::time::Instant::now);
             }
-        }
-        if r.stage == Stage::Paused {
-            let p = ps.load(Ordering::Relaxed);
-            let res = rs.load(Ordering::Relaxed);
-            if res < p {
-                rs.fetch_add(1, Ordering::Relaxed);
-                let _ = ctrl.try_send(Control::Resume);
+            if r.stage == Stage::Tracking && ps.load(Ordering::Relaxed) < 2 {
+                let p = ps.load(Ordering::Relaxed);
+                let res = rs.load(Ordering::Relaxed);
+                if p == res {
+                    ps.fetch_add(1, Ordering::Relaxed);
+                    let _ = ctrl.try_send(Control::Pause);
+                }
             }
-        }
-        terminal = r;
-    })
+            if r.stage == Stage::Paused {
+                let p = ps.load(Ordering::Relaxed);
+                let res = rs.load(Ordering::Relaxed);
+                if res < p {
+                    rs.fetch_add(1, Ordering::Relaxed);
+                    let _ = ctrl.try_send(Control::Resume);
+                }
+            }
+            terminal = r;
+        },
+    )
     .await;
     assert_eq!(state.installs.load(Ordering::Relaxed), 1);
     assert_eq!(state.pauses.load(Ordering::Relaxed), 2);
@@ -1153,8 +1167,8 @@ async fn twice_paused_base(pkg: Package, base_confirmation: bool) -> (Report, u1
     assert!(terminal.advance);
 
     if base_confirmation {
-        assert_eq!(state.resumed_polls.load(Ordering::Relaxed), 3);
-        assert!(first_terminal.unwrap().elapsed() >= Duration::from_secs(8));
+        assert_eq!(state.resumed_polls.load(Ordering::Relaxed), 2);
+        assert!(first_terminal.unwrap().elapsed() >= Duration::from_secs(4));
     }
     (terminal, port, state)
 }
@@ -1175,14 +1189,20 @@ async fn resumed_base_394_then_403_waits_for_confirmation_before_next_row() {
         .unwrap()
         .reopen()
         .unwrap();
-    let (terminal, port, state) = twice_paused_base(first, true).await;
+    let (terminal, port, state) = twice_paused_base(Profile::Rawblue, first, true).await;
     queue.update(terminal);
     assert!(queue.can_advance(terminal));
     let second = queue.begin(queue.revision, true).unwrap().reopen().unwrap();
     assert_eq!(queue.active, Some(queue.rows()[1].id));
     let (_tx, rx) = oneshot::channel();
     let mut last = Report::default();
-    run(receiver(port, 4000, true), second, rx, |r| last = r).await;
+    run(
+        receiver(Profile::Rawblue, port, 4000, true),
+        second,
+        rx,
+        |r| last = r,
+    )
+    .await;
     queue.update(last);
     assert_eq!(last.task_id, Some(TASK_ID + 1));
     assert!(last.advance);
@@ -1194,8 +1214,14 @@ async fn resumed_base_394_then_403_waits_for_confirmation_before_next_row() {
 
 #[tokio::test]
 async fn multiple_pause_resume_cycles_and_stop_after_current_while_paused() {
+    tokio::join!(
+        multiple_pause_resume_cycles_and_stop_after_current_while_paused_for(Profile::Classic),
+        multiple_pause_resume_cycles_and_stop_after_current_while_paused_for(Profile::Rawblue)
+    );
+}
+async fn multiple_pause_resume_cycles_and_stop_after_current_while_paused_for(profile: Profile) {
     let (_dir, pkg) = fixture(SIZE);
-    let (terminal, _, _) = twice_paused_base(pkg, false).await;
+    let (terminal, _, _) = twice_paused_base(profile, pkg, false).await;
     // Stop After Current requested while paused still blocks queue advancement.
     let mut queue = crate::queue::Queue::default();
     let (d1, _) = fixture(SIZE);
@@ -1214,14 +1240,20 @@ async fn multiple_pause_resume_cycles_and_stop_after_current_while_paused() {
 
 #[tokio::test]
 async fn resume_rejection_and_timeout_fail_safely() {
-    for (mode, expect_timeout) in [("reject", false), ("timeout", true)] {
+    tokio::join!(
+        resume_rejection_and_timeout_fail_safely_for(Profile::Classic),
+        resume_rejection_and_timeout_fail_safely_for(Profile::Rawblue)
+    );
+}
+async fn resume_rejection_and_timeout_fail_safely_for(profile: Profile) {
+    for (mode, expect_timeout) in [("reject", false), ("404", false), ("timeout", true)] {
         let (_d, pkg) = fixture(SIZE);
         let state = Arc::new(MockState {
             pause_mode: Mutex::new("ok"),
             resume_mode: Mutex::new(mode),
             ..Default::default()
         });
-        let port = spawn_mock(state.clone(), SIZE, None).await;
+        let port = spawn_mock(profile, state.clone(), SIZE, None).await;
         let (cancel_tx, cancel_rx) = oneshot::channel();
         let (ctrl_tx, ctrl_rx) = mpsc::channel(4);
         let cancel_slot = Arc::new(Mutex::new(Some(cancel_tx)));
@@ -1234,7 +1266,7 @@ async fn resume_rejection_and_timeout_fail_safely() {
         let rflag = resumed.clone();
         let ctrl = ctrl_tx.clone();
         run_controlled(
-            receiver(port, if expect_timeout { 300 } else { 4000 }, true),
+            receiver(profile, port, if expect_timeout { 300 } else { 4000 }, true),
             pkg,
             cancel_rx,
             ctrl_rx,
@@ -1258,6 +1290,8 @@ async fn resume_rejection_and_timeout_fail_safely() {
         assert!(stayed_paused, "{mode}");
         if expect_timeout {
             assert_eq!(saw_fault, Some(Fault::Timeout));
+        } else if mode == "404" {
+            assert_eq!(saw_fault, Some(Fault::Unsupported));
         } else {
             assert_eq!(saw_fault, Some(Fault::Rejected));
         }
@@ -1269,6 +1303,12 @@ async fn resume_rejection_and_timeout_fail_safely() {
 
 #[tokio::test]
 async fn patch_pause_resume_preserves_evidence_and_auto_advances() {
+    tokio::join!(
+        patch_pause_resume_preserves_evidence_and_auto_advances_for(Profile::Classic),
+        patch_pause_resume_preserves_evidence_and_auto_advances_for(Profile::Rawblue)
+    );
+}
+async fn patch_pause_resume_preserves_evidence_and_auto_advances_for(profile: Profile) {
     let size = 7_143_424u64;
     let offset = 3_145_728u64;
     let (_d, p) = fixture(size);
@@ -1305,7 +1345,7 @@ async fn patch_pause_resume_preserves_evidence_and_auto_advances() {
         resume_mode: Mutex::new("ok"),
         ..Default::default()
     });
-    let port = spawn_mock(state.clone(), size, Some(offset)).await;
+    let port = spawn_mock(profile, state.clone(), size, Some(offset)).await;
     let (_cancel_tx, cancel_rx) = oneshot::channel();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(4);
     let sent_pause = Arc::new(AtomicBool::new(false));
@@ -1316,7 +1356,7 @@ async fn patch_pause_resume_preserves_evidence_and_auto_advances() {
     let ctrl = ctrl_tx.clone();
     let evidence = Evidence::new(size);
     run_controlled(
-        receiver(port, 4000, true).with_evidence(evidence.clone()),
+        receiver(profile, port, 4000, true).with_evidence(evidence.clone()),
         pkg,
         cancel_rx,
         ctrl_rx,
@@ -1345,6 +1385,12 @@ async fn patch_pause_resume_preserves_evidence_and_auto_advances() {
 
 #[tokio::test]
 async fn unsupported_and_rejected_pause_keep_transfer_running() {
+    tokio::join!(
+        unsupported_and_rejected_pause_keep_transfer_running_for(Profile::Classic),
+        unsupported_and_rejected_pause_keep_transfer_running_for(Profile::Rawblue)
+    );
+}
+async fn unsupported_and_rejected_pause_keep_transfer_running_for(profile: Profile) {
     for (mode, expect_unsupported) in [
         ("404", true),
         ("405", true),
@@ -1357,7 +1403,7 @@ async fn unsupported_and_rejected_pause_keep_transfer_running() {
             resume_mode: Mutex::new("ok"),
             ..Default::default()
         });
-        let port = spawn_mock(state.clone(), SIZE, None).await;
+        let port = spawn_mock(profile, state.clone(), SIZE, None).await;
         let (_cancel_tx, cancel_rx) = oneshot::channel();
         let (ctrl_tx, ctrl_rx) = mpsc::channel(4);
         let sent = Arc::new(AtomicBool::new(false));
@@ -1367,32 +1413,38 @@ async fn unsupported_and_rejected_pause_keep_transfer_running() {
         let s = state.clone();
         let flag = sent.clone();
         let ctrl = ctrl_tx.clone();
-        run_controlled(receiver(port, 4000, true), pkg, cancel_rx, ctrl_rx, |r| {
-            if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
-                let _ = ctrl.try_send(Control::Pause);
-            }
-            if r.control_fault.is_some() && saw_fault.is_none() {
-                saw_fault = r.control_fault;
-                saw_unsupported = r.pause_supported;
-                // Complete the transfer after the rejected/unsupported pause.
-                let url = s.url.get().unwrap().clone();
-                let st = s.clone();
-                tokio::spawn(async move {
-                    let _ = client()
-                        .get(&url)
-                        .header("Range", format!("bytes={}-{}", SIZE / 2, SIZE - 1))
-                        .send()
-                        .await
-                        .unwrap()
-                        .bytes()
-                        .await
-                        .unwrap();
-                    st.received.store(SIZE, Ordering::Relaxed);
-                    st.completed.store(true, Ordering::Relaxed);
-                });
-            }
-            terminal = r;
-        })
+        run_controlled(
+            receiver(profile, port, 4000, true),
+            pkg,
+            cancel_rx,
+            ctrl_rx,
+            |r| {
+                if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
+                    let _ = ctrl.try_send(Control::Pause);
+                }
+                if r.control_fault.is_some() && saw_fault.is_none() {
+                    saw_fault = r.control_fault;
+                    saw_unsupported = r.pause_supported;
+                    // Complete the transfer after the rejected/unsupported pause.
+                    let url = s.url.get().unwrap().clone();
+                    let st = s.clone();
+                    tokio::spawn(async move {
+                        let _ = client()
+                            .get(&url)
+                            .header("Range", format!("bytes={}-{}", SIZE / 2, SIZE - 1))
+                            .send()
+                            .await
+                            .unwrap()
+                            .bytes()
+                            .await
+                            .unwrap();
+                        st.received.store(SIZE, Ordering::Relaxed);
+                        st.completed.store(true, Ordering::Relaxed);
+                    });
+                }
+                terminal = r;
+            },
+        )
         .await;
         assert_eq!(state.installs.load(Ordering::Relaxed), 1);
         assert_eq!(terminal.stage, Stage::ReportedComplete, "{mode}");
@@ -1411,13 +1463,19 @@ async fn unsupported_and_rejected_pause_keep_transfer_running() {
 
 #[tokio::test]
 async fn ambiguous_pause_timeout_reconciles_and_blocks_auto_advance() {
+    tokio::join!(
+        ambiguous_pause_timeout_reconciles_and_blocks_auto_advance_for(Profile::Classic),
+        ambiguous_pause_timeout_reconciles_and_blocks_auto_advance_for(Profile::Rawblue)
+    );
+}
+async fn ambiguous_pause_timeout_reconciles_and_blocks_auto_advance_for(profile: Profile) {
     let (_d, pkg) = fixture(SIZE);
     let state = Arc::new(MockState {
         pause_mode: Mutex::new("timeout"),
         resume_mode: Mutex::new("ok"),
         ..Default::default()
     });
-    let port = spawn_mock(state.clone(), SIZE, None).await;
+    let port = spawn_mock(profile, state.clone(), SIZE, None).await;
     let (_cancel_tx, cancel_rx) = oneshot::channel();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(4);
     let sent = Arc::new(AtomicBool::new(false));
@@ -1427,29 +1485,35 @@ async fn ambiguous_pause_timeout_reconciles_and_blocks_auto_advance() {
     let flag = sent.clone();
     let fin = triggered_finish.clone();
     let ctrl = ctrl_tx.clone();
-    run_controlled(receiver(port, 300, true), pkg, cancel_rx, ctrl_rx, |r| {
-        if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
-            let _ = ctrl.try_send(Control::Pause);
-        }
-        if r.control_fault.is_some() && !fin.swap(true, Ordering::Relaxed) {
-            let url = s.url.get().unwrap().clone();
-            let st = s.clone();
-            tokio::spawn(async move {
-                let _ = client()
-                    .get(&url)
-                    .header("Range", format!("bytes={}-{}", SIZE / 2, SIZE - 1))
-                    .send()
-                    .await
-                    .unwrap()
-                    .bytes()
-                    .await
-                    .unwrap();
-                st.received.store(SIZE, Ordering::Relaxed);
-                st.completed.store(true, Ordering::Relaxed);
-            });
-        }
-        terminal = r;
-    })
+    run_controlled(
+        receiver(profile, port, 300, true),
+        pkg,
+        cancel_rx,
+        ctrl_rx,
+        |r| {
+            if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
+                let _ = ctrl.try_send(Control::Pause);
+            }
+            if r.control_fault.is_some() && !fin.swap(true, Ordering::Relaxed) {
+                let url = s.url.get().unwrap().clone();
+                let st = s.clone();
+                tokio::spawn(async move {
+                    let _ = client()
+                        .get(&url)
+                        .header("Range", format!("bytes={}-{}", SIZE / 2, SIZE - 1))
+                        .send()
+                        .await
+                        .unwrap()
+                        .bytes()
+                        .await
+                        .unwrap();
+                    st.received.store(SIZE, Ordering::Relaxed);
+                    st.completed.store(true, Ordering::Relaxed);
+                });
+            }
+            terminal = r;
+        },
+    )
     .await;
     assert_eq!(state.installs.load(Ordering::Relaxed), 1);
     assert_eq!(terminal.stage, Stage::ReportedComplete);
@@ -1462,13 +1526,19 @@ async fn ambiguous_pause_timeout_reconciles_and_blocks_auto_advance() {
 
 #[tokio::test]
 async fn cancel_while_paused_stops_existing_task() {
+    tokio::join!(
+        cancel_while_paused_stops_existing_task_for(Profile::Classic),
+        cancel_while_paused_stops_existing_task_for(Profile::Rawblue)
+    );
+}
+async fn cancel_while_paused_stops_existing_task_for(profile: Profile) {
     let (_d, pkg) = fixture(SIZE);
     let state = Arc::new(MockState {
         pause_mode: Mutex::new("ok"),
         resume_mode: Mutex::new("ok"),
         ..Default::default()
     });
-    let port = spawn_mock(state.clone(), SIZE, None).await;
+    let port = spawn_mock(profile, state.clone(), SIZE, None).await;
     let (cancel_tx, cancel_rx) = oneshot::channel();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(4);
     let cancel_slot = Arc::new(Mutex::new(Some(cancel_tx)));
@@ -1476,17 +1546,23 @@ async fn cancel_while_paused_stops_existing_task() {
     let mut terminal = Report::default();
     let flag = sent.clone();
     let ctrl = ctrl_tx.clone();
-    run_controlled(receiver(port, 4000, true), pkg, cancel_rx, ctrl_rx, |r| {
-        if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
-            let _ = ctrl.try_send(Control::Pause);
-        }
-        if r.stage == Stage::Paused
-            && let Some(tx) = cancel_slot.lock().unwrap().take()
-        {
-            let _ = tx.send(());
-        }
-        terminal = r;
-    })
+    run_controlled(
+        receiver(profile, port, 4000, true),
+        pkg,
+        cancel_rx,
+        ctrl_rx,
+        |r| {
+            if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
+                let _ = ctrl.try_send(Control::Pause);
+            }
+            if r.stage == Stage::Paused
+                && let Some(tx) = cancel_slot.lock().unwrap().take()
+            {
+                let _ = tx.send(());
+            }
+            terminal = r;
+        },
+    )
     .await;
     assert_eq!(state.installs.load(Ordering::Relaxed), 1);
     assert_eq!(state.pauses.load(Ordering::Relaxed), 1);
@@ -1497,6 +1573,12 @@ async fn cancel_while_paused_stops_existing_task() {
 
 #[tokio::test]
 async fn completion_racing_with_pause_still_completes_cleanly() {
+    tokio::join!(
+        completion_racing_with_pause_still_completes_cleanly_for(Profile::Classic),
+        completion_racing_with_pause_still_completes_cleanly_for(Profile::Rawblue)
+    );
+}
+async fn completion_racing_with_pause_still_completes_cleanly_for(profile: Profile) {
     let (_d, pkg) = fixture(SIZE);
     let state = Arc::new(MockState {
         pause_mode: Mutex::new("ok"),
@@ -1504,19 +1586,25 @@ async fn completion_racing_with_pause_still_completes_cleanly() {
         complete_on_pause_check: AtomicBool::new(true),
         ..Default::default()
     });
-    let port = spawn_mock(state.clone(), SIZE, None).await;
+    let port = spawn_mock(profile, state.clone(), SIZE, None).await;
     let (_cancel_tx, cancel_rx) = oneshot::channel();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(4);
     let sent = Arc::new(AtomicBool::new(false));
     let mut terminal = Report::default();
     let flag = sent.clone();
     let ctrl = ctrl_tx.clone();
-    run_controlled(receiver(port, 4000, true), pkg, cancel_rx, ctrl_rx, |r| {
-        if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
-            let _ = ctrl.try_send(Control::Pause);
-        }
-        terminal = r;
-    })
+    run_controlled(
+        receiver(profile, port, 4000, true),
+        pkg,
+        cancel_rx,
+        ctrl_rx,
+        |r| {
+            if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
+                let _ = ctrl.try_send(Control::Pause);
+            }
+            terminal = r;
+        },
+    )
     .await;
     assert_eq!(state.installs.load(Ordering::Relaxed), 1);
     assert_eq!(terminal.stage, Stage::ReportedComplete);
@@ -1526,6 +1614,12 @@ async fn completion_racing_with_pause_still_completes_cleanly() {
 
 #[tokio::test]
 async fn disconnect_while_paused_stays_paused_and_allows_cancel() {
+    tokio::join!(
+        disconnect_while_paused_stays_paused_and_allows_cancel_for(Profile::Classic),
+        disconnect_while_paused_stays_paused_and_allows_cancel_for(Profile::Rawblue)
+    );
+}
+async fn disconnect_while_paused_stays_paused_and_allows_cancel_for(profile: Profile) {
     let (_d, pkg) = fixture(SIZE);
     let state = Arc::new(MockState {
         pause_mode: Mutex::new("ok"),
@@ -1533,7 +1627,7 @@ async fn disconnect_while_paused_stays_paused_and_allows_cancel() {
         disconnect_while_paused: AtomicBool::new(true),
         ..Default::default()
     });
-    let port = spawn_mock(state.clone(), SIZE, None).await;
+    let port = spawn_mock(profile, state.clone(), SIZE, None).await;
     let (cancel_tx, cancel_rx) = oneshot::channel();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(4);
     let cancel_slot = Arc::new(Mutex::new(Some(cancel_tx)));
@@ -1542,21 +1636,94 @@ async fn disconnect_while_paused_stays_paused_and_allows_cancel() {
     let mut terminal = Report::default();
     let flag = sent.clone();
     let ctrl = ctrl_tx.clone();
-    run_controlled(receiver(port, 4000, true), pkg, cancel_rx, ctrl_rx, |r| {
-        if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
-            let _ = ctrl.try_send(Control::Pause);
-        }
-        if r.stage == Stage::Paused && r.control_fault.is_some() {
-            saw_disconnect_fault = r.control_fault;
-            if let Some(tx) = cancel_slot.lock().unwrap().take() {
-                let _ = tx.send(());
+    run_controlled(
+        receiver(profile, port, 4000, true),
+        pkg,
+        cancel_rx,
+        ctrl_rx,
+        |r| {
+            if r.stage == Stage::Tracking && !flag.swap(true, Ordering::Relaxed) {
+                let _ = ctrl.try_send(Control::Pause);
             }
-        }
-        terminal = r;
-    })
+            if r.stage == Stage::Paused && r.control_fault.is_some() {
+                saw_disconnect_fault = r.control_fault;
+                if let Some(tx) = cancel_slot.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+            }
+            terminal = r;
+        },
+    )
     .await;
     assert!(saw_disconnect_fault.is_some());
     assert_eq!(terminal.stage, Stage::Stopped);
     assert_eq!(terminal.fault, Some(Fault::Cancelled));
     assert!(!terminal.advance);
+}
+
+#[tokio::test]
+async fn interrupted_get_does_not_block_resumed_base_or_immediate_update() {
+    let size = 32 * MIB;
+    let state = Arc::new(MockState {
+        pause_mode: Mutex::new("ok"),
+        resume_mode: Mutex::new("ok"),
+        base_confirmation: true,
+        update_offset: Some(MIB),
+        ..Default::default()
+    });
+    let port = spawn_mock(Profile::Classic, state.clone(), size, None).await;
+    let mut queue = crate::queue::Queue::default();
+    let dirs = [
+        fixture(size).0,
+        super::patch::patch((size, MIB), 0x62300000).0,
+        fixture(SIZE).0,
+    ];
+    for dir in &dirs {
+        queue
+            .append(vec![
+                PackageRef::inspect(&dir.path().join("example.PKG")).unwrap(),
+            ])
+            .unwrap();
+    }
+    for i in 0..2 {
+        let pkg = queue
+            .begin(queue.revision, i != 0)
+            .unwrap()
+            .reopen()
+            .unwrap();
+        let (_cancel, rx) = oneshot::channel();
+        let (tx, ctrl) = mpsc::channel(4);
+        let e = Evidence::new(size);
+        let mut last = Report::default();
+        let mut sent = false;
+        let mut resumed = false;
+        let r = receiver(Profile::Classic, port, 8000, true)
+            .with_evidence(e.clone())
+            .with_diagnostics(|_| {});
+        run_controlled(r, pkg, rx, ctrl, |r| {
+            if i == 0 && r.stage == Stage::Tracking && !sent {
+                sent = true;
+                tx.try_send(Control::Pause).unwrap();
+            }
+            if r.stage == Stage::Paused && !resumed {
+                assert_eq!(r.progress.unwrap().received, Some(size / 2));
+                resumed = true;
+                tx.try_send(Control::Resume).unwrap();
+            }
+            last = r;
+        })
+        .await;
+        queue.update(last);
+        let diag = e.summary(true, Some(last));
+        assert!(queue.can_advance(last), "{diag}");
+        assert_eq!(last.task_id, Some(TASK_ID + i));
+        for field in ["missing=0", "interrupted=1", "drain=ok", "first_veto=none"] {
+            assert!(diag.contains(field), "{diag}");
+        }
+    }
+    assert_eq!(state.installs.load(Ordering::Relaxed), 2);
+    assert_eq!(state.pauses.load(Ordering::Relaxed), 1);
+    assert_eq!(state.resumes.load(Ordering::Relaxed), 1);
+    assert_eq!(state.resumed_polls.load(Ordering::Relaxed), 2);
+    assert_eq!(state.successor_polls.load(Ordering::Relaxed), 2);
 }

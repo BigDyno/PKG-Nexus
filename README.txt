@@ -1,5 +1,5 @@
-PKG Nexus 1.2.0
-Portable Windows x64 - Stable release
+PKG Nexus 1.2.1
+Transfer Reliability - Portable Windows x64
 
 Send legally obtained single-file PS4 packages and homebrew to a compatible
 Remote Package Installer (RPI) on your own trusted local network.
@@ -21,7 +21,8 @@ Getting started
    Classic (12800) was transfer-tested with flatz v1.02 on PS4 Pro.
    rawblue33 V3.53 and other versions or forks are unverified.
    The operator confirmed native discovery with both supported receivers.
-   The receiver may briefly initialize statistics after accepting a task.
+   The receiver may report Initializing several times before progress
+   appears. Valid startup replies allow automatic progression later.
    Alternatively, choose Discover Console on a trusted private subnet
    of up to 254 hosts. A single UDP broadcast on port 987 looks for PS4s.
    No reply leaves console state unknown. A TCP search on 12800 and 12801
@@ -47,14 +48,17 @@ Getting started
    receiver reported completion. Verify installation in PS4 Downloads.
    In manual mode verify the PS4 has finished using the file before
    confirming the next item. Auto advance is opt-in and waits for another
-   receiver reading and a clean connection drain. An ambiguous result can
-   still require manual review.
+   complete, error-free reading of the same task after four seconds.
+   The listener must drain without delivery failures or missing bytes.
+   Repeated or interrupted reads alone do not prevent advancement.
 
 Pause and queue recovery
-- With rawblue33 V3.58, Pause and Resume control the same live task. Keep
-  Nexus open. Classic discovery and transfers have been tested separately.
-  Native pause/resume and the enhanced base/update checks are validated
-  only on rawblue33 V3.58.
+- Pause and Resume control the same live task on supported receivers.
+  Keep the app open. Both profiles use the same transfer checks.
+  A resumed update may report only its remaining bytes. Nexus accounts
+  for prior progress on the same task. The operator tested six games
+  and updates on Classic before the version change. Earlier RawBlue
+  V3.58 testing used the v1.2.0 R4 implementation.
 - On reopening Nexus, restore pending packages or review uncertain rows.
   Locate moved files when prompted. Check PS4 Downloads before choosing
   Restart transfer. A restart submits a fresh request from the beginning

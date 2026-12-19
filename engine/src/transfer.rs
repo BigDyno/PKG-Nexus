@@ -130,9 +130,8 @@ pub async fn run_controlled(
     publish(report);
 }
 
-fn pause_eligible(stage: Stage, task_id: Option<u64>, supported: Option<bool>) -> bool {
-    task_id.is_some()
-        && supported != Some(false)
+fn pause_eligible(stage: Stage, supported: Option<bool>) -> bool {
+    supported != Some(false)
         && matches!(
             stage,
             Stage::Waiting | Stage::Initializing | Stage::Tracking | Stage::Reconnecting
@@ -156,21 +155,14 @@ async fn drive(
     report: &mut Report,
     publish: &mut impl FnMut(Report),
 ) -> Result<()> {
-    let detection = tokio::select! {
+    tokio::select! {
         _ = &mut *cancel => return Err(Fault::Cancelled),
-        result = receiver.probe() => result?,
-    };
-    let expected = package.metadata().size;
-    let rawblue = detection.profile == crate::Profile::Rawblue
-        && detection.capabilities.status == crate::Support::Confirmed
-        && detection.version.as_deref() == Some("3.58");
-    let offset = package.patch_offset();
-    let mut tracked = receiver.automatic
-        && rawblue
-        && receiver.evidence.track_patch(expected, offset.unwrap_or(0));
-    if rawblue {
-        receiver.evidence.native_transfer(expected, offset);
+        result = receiver.check_lookup() => result.1?,
     }
+    let expected = package.metadata().size;
+    receiver
+        .evidence
+        .begin_transfer(expected, package.patch_offset().unwrap_or(0));
     let mut server = Server::listen(
         receiver.local,
         *receiver.remote.ip(),
@@ -187,23 +179,20 @@ async fn drive(
     let mut active = start;
     let mut paused_total = Duration::ZERO;
     let mut pause_started: Option<Instant> = None;
-    let mut pause_unresolved = false;
-    let mut pending_progress: Option<Progress> = None;
     let mut sample = time::interval(Duration::from_millis(500));
     sample.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
-    let mut failures = 0;
+    let mut backoff = 0;
     report.stage = Stage::Submitting;
     receiver.trace.emit(|| "install submitting".into());
     publish(*report);
 
     // Retain the pending request across samples. A slow install must never be replayed.
     let result = 'session: loop {
-        let reply = if let Some(progress) = pending_progress.take() {
-            Ok(Reply::Progress(Some(progress)))
-        } else {
+        let reply = {
             let waiting = report.stage == Stage::Waiting;
             let is_paused = report.stage == Stage::Paused;
-            let backoff = failures;
+            let awaiting_progress = report.progress.is_none() && !is_paused;
+            let delay_secs = 1 << backoff.min(4);
             let request = async {
                 match task_id {
                     None => receiver.submit(&server.url).await.map(Reply::Accepted),
@@ -211,9 +200,12 @@ async fn drive(
                         if is_paused {
                             time::sleep(Duration::from_secs(5)).await;
                         } else if !waiting {
-                            time::sleep(Duration::from_secs(1 << backoff.min(4))).await;
+                            time::sleep(Duration::from_secs(delay_secs)).await;
                         }
-                        receiver.progress(id, waiting).await.map(Reply::Progress)
+                        receiver
+                            .progress(id, awaiting_progress)
+                            .await
+                            .map(Reply::Progress)
                     }
                 }
             };
@@ -224,217 +216,76 @@ async fn drive(
                     _ = &mut *cancel => break 'session Err(Fault::Cancelled),
                     Some(cmd) = control.recv() => {
                         let Some(id) = task_id else { continue; };
+                        let prior = report.stage;
+                        let pausing = cmd == Control::Pause;
                         match cmd {
-                            Control::Pause if pause_eligible(report.stage, task_id, report.pause_supported) => {
-                                let prior = report.stage;
+                            Control::Pause if pause_eligible(prior, report.pause_supported) => {
                                 report.stage = Stage::Pausing;
-                                report.control_fault = None;
-                                publish(*report);
-                                receiver.evidence.pause_requested();
-                                let pause_reply = tokio::select! {
-                                    biased;
-                                    _ = &mut *cancel => break 'session Err(Fault::Cancelled),
-                                    res = receiver.pause(id) => res,
-                                };
-                                if pause_reply.is_err() {
-                                    receiver.evidence.pause_failed();
-                                }
-                                match pause_reply {
-                                    Ok(()) => {
-                                        let check = tokio::select! {
-                                            biased;
-                                            _ = &mut *cancel => break 'session Err(Fault::Cancelled),
-                                            res = receiver.progress(id, false) => res,
-                                        };
-                                        match check {
-                                            Ok(Some(p)) if p.percent == 100.0 => {
-                                                receiver.evidence.pause_failed();
-                                                report.control_fault = None;
-                                                pending_progress = Some(p);
-                                                continue 'session;
-                                            }
-                                            Ok(Some(p)) => {
-                                                receiver.evidence.paused(p);
-                                                report.progress = Some(p);
-                                                report.control_fault = None;
-                                            }
-                                            Ok(None) => {
-                                                pause_unresolved = true;
-                                                report.control_fault = None;
-                                            }
-                                            Err(e @ Fault::ConsoleError(_)) => break 'session Err(e),
-                                            Err(e) => {
-                                                report.control_fault = Some(e);
-                                                pause_unresolved = true;
-                                            }
-                                        }
-                                        let now = Instant::now();
-                                        pause_started = Some(now);
-                                        active = now;
-                                        report.rate = 0;
-                                        report.elapsed_ms = active_elapsed_ms(start, paused_total, pause_started).max(1);
-                                        report.stage = Stage::Paused;
-                                        receiver.trace.emit(|| format!("task paused task_id={id} unresolved={pause_unresolved}"));
-                                        publish(*report);
-                                        continue 'session;
-                                    }
-                                    Err(Fault::Unsupported) => {
-                                        report.pause_supported = Some(false);
-                                        report.control_fault = Some(Fault::Unsupported);
-                                        report.stage = prior;
-                                        receiver.trace.emit(|| format!("pause unsupported task_id={id}"));
-                                        publish(*report);
-                                    }
-                                    Err(e @ (Fault::Rejected | Fault::RejectedCode(_))) => {
-                                        report.control_fault = Some(e);
-                                        report.stage = prior;
-                                        receiver.trace.emit(|| format!("pause rejected task_id={id} fault={e:?}"));
-                                        publish(*report);
-                                    }
-                                    Err(e) => {
-                                        // Ambiguous outcome: never assume paused or running without reconciliation.
-                                        pause_unresolved = true;
-                                        report.control_fault = Some(e);
-                                        receiver.trace.emit(|| format!("pause ambiguous task_id={id} fault={e:?}"));
-                                        let check = tokio::select! {
-                                            biased;
-                                            _ = &mut *cancel => break 'session Err(Fault::Cancelled),
-                                            res = receiver.progress(id, false) => res,
-                                        };
-                                        match check {
-                                            Ok(Some(p)) if p.percent == 100.0 => {
-                                                pending_progress = Some(p);
-                                                continue 'session;
-                                            }
-                                            Ok(Some(p)) => {
-                                                report.progress = Some(p);
-                                                report.stage = prior;
-                                            }
-                                            Ok(None) => report.stage = prior,
-                                            Err(err @ Fault::ConsoleError(_)) => break 'session Err(err),
-                                            Err(_) => report.stage = Stage::Reconnecting,
-                                        }
-                                        publish(*report);
-                                        continue 'session;
-                                    }
-                                }
                             }
-                            Control::Resume if report.stage == Stage::Paused => {
-                                let baseline = report.progress.and_then(|p| p.received);
+                            Control::Resume if prior == Stage::Paused => {
                                 report.stage = Stage::Resuming;
-                                report.control_fault = None;
-                                publish(*report);
-                                receiver.evidence.resume_requested();
-                                let resume_reply = tokio::select! {
-                                    biased;
-                                    _ = &mut *cancel => break 'session Err(Fault::Cancelled),
-                                    res = receiver.resume(id) => res,
-                                };
-                                receiver.evidence.resume_result(resume_reply.is_ok());
-                                match resume_reply {
-                                    Ok(()) => {
-                                        let check = tokio::select! {
-                                            biased;
-                                            _ = &mut *cancel => break 'session Err(Fault::Cancelled),
-                                            res = receiver.progress(id, false) => res,
-                                        };
-                                        if let Some(t) = pause_started.take() {
-                                            paused_total += t.elapsed();
-                                        }
-                                        let now = Instant::now();
-                                        active = now;
-                                        measured = now;
-                                        history.clear();
-                                        history.push_back((now, server.bytes()));
-                                        report.rate = 0;
-                                        failures = 0;
-                                        match check {
-                                            Ok(Some(p)) if p.percent == 100.0 => {
-                                                report.control_fault = None;
-                                                pending_progress = Some(p);
-                                                continue 'session;
-                                            }
-                                            Ok(Some(p)) => {
-                                                report.control_fault = None;
-                                                report.progress = Some(p);
-                                                report.stage = Stage::Tracking;
-                                            }
-                                            Ok(None) => {
-                                                pause_unresolved = true;
-                                                report.control_fault = None;
-                                                report.stage = Stage::Initializing;
-                                            }
-                                            Err(e @ Fault::ConsoleError(_)) => break 'session Err(e),
-                                            Err(e) => {
-                                                pause_unresolved = true;
-                                                report.control_fault = Some(e);
-                                                report.stage = Stage::Reconnecting;
-                                            }
-                                        }
-                                        receiver.trace.emit(|| format!("task resumed task_id={id} unresolved={pause_unresolved}"));
-                                        publish(*report);
-                                        continue 'session;
-                                    }
-                                    Err(Fault::Unsupported) => {
-                                        report.pause_supported = Some(false);
-                                        report.control_fault = Some(Fault::Unsupported);
-                                        report.stage = Stage::Paused;
-                                        pause_unresolved = true;
-                                        receiver.trace.emit(|| format!("resume unsupported task_id={id}"));
-                                        publish(*report);
-                                    }
-                                    Err(e @ (Fault::Rejected | Fault::RejectedCode(_))) => {
-                                        report.control_fault = Some(e);
-                                        report.stage = Stage::Paused;
-                                        receiver.trace.emit(|| format!("resume rejected task_id={id} fault={e:?}"));
-                                        publish(*report);
-                                    }
-                                    Err(e) => {
-                                        // Ambiguous resume: reconcile before deciding; never auto-advance.
-                                        pause_unresolved = true;
-                                        report.control_fault = Some(e);
-                                        receiver.trace.emit(|| format!("resume ambiguous task_id={id} fault={e:?}"));
-                                        let check = tokio::select! {
-                                            biased;
-                                            _ = &mut *cancel => break 'session Err(Fault::Cancelled),
-                                            res = receiver.progress(id, false) => res,
-                                        };
-                                        match check {
-                                            Ok(Some(p)) if p.percent == 100.0 => {
-                                                if let Some(t) = pause_started.take() {
-                                                    paused_total += t.elapsed();
-                                                }
-                                                pending_progress = Some(p);
-                                                continue 'session;
-                                            }
-                                            Ok(Some(p)) if baseline.zip(p.received).is_some_and(|(a, b)| b > a) => {
-                                                if let Some(t) = pause_started.take() {
-                                                    paused_total += t.elapsed();
-                                                }
-                                                let now = Instant::now();
-                                                active = now;
-                                                measured = now;
-                                                history.clear();
-                                                history.push_back((now, server.bytes()));
-                                                report.rate = 0;
-                                                report.progress = Some(p);
-                                                report.stage = Stage::Tracking;
-                                            }
-                                            Ok(Some(p)) => {
-                                                report.progress = Some(p);
-                                                report.stage = Stage::Paused;
-                                            }
-                                            Ok(None) => report.stage = Stage::Paused,
-                                            Err(err @ Fault::ConsoleError(_)) => break 'session Err(err),
-                                            Err(_) => report.stage = Stage::Paused,
-                                        }
-                                        publish(*report);
-                                        continue 'session;
-                                    }
-                                }
                             }
-                            _ => {}
+                            _ => continue,
                         }
+                        report.control_fault = None;
+                        publish(*report);
+                        let reply = tokio::select! {
+                            biased;
+                            _ = &mut *cancel => break 'session Err(Fault::Cancelled),
+                            res = receiver.control(cmd, id) => res,
+                        };
+                        report.control_fault = reply.err();
+                        if let Err(Fault::Unsupported | Fault::Rejected | Fault::RejectedCode(_)) = reply {
+                            if reply == Err(Fault::Unsupported) { report.pause_supported = Some(false); }
+                            report.stage = prior;
+                            publish(*report);
+                            continue;
+                        }
+                        if !pausing {
+                            receiver.evidence.resume_result(reply.is_ok());
+                        }
+                        // Reconcile once on the accepted task. Movement can restore
+                        // live tracking after a timeout, never automatic eligibility.
+                        let check = tokio::select! {
+                            biased;
+                            _ = &mut *cancel => break 'session Err(Fault::Cancelled),
+                            res = receiver.progress(id, false) => res.and_then(|p| p.ok_or(Fault::Protocol)),
+                        };
+                        if reply.is_err() || check.is_err() { receiver.evidence.unresolved_control(); }
+                        if let Err(e @ Fault::ConsoleError(_)) = check { break 'session Err(e); }
+                        if let Ok(p) = check && p.percent == 100.0 {
+                            break Ok(Reply::Progress(Some(p)));
+                        }
+                        let moved = report.progress.and_then(|p| p.received)
+                            .zip(check.ok().and_then(|p| p.received))
+                            .is_some_and(|(a,b)| b > a);
+                        if let Ok(p) = check {
+                            report.progress = Some(p);
+                        } else if reply.is_ok() {
+                            report.control_fault = check.err();
+                        }
+                        let now = Instant::now();
+                        if pausing && reply.is_ok() {
+                            if let Ok(p) = check { receiver.evidence.paused(p); }
+                            pause_started = Some(now);
+                            active = now;
+                            report.rate = 0;
+                            report.elapsed_ms = active_elapsed_ms(start, paused_total, pause_started).max(1);
+                            report.stage = Stage::Paused;
+                        } else if !pausing && (reply.is_ok() || moved) {
+                            if let Some(t) = pause_started.take() { paused_total += t.elapsed(); }
+                            active = now;
+                            measured = now;
+                            history.clear();
+                            history.push_back((now, server.bytes()));
+                            report.rate = 0;
+                            backoff = 0;
+                            report.stage = if check.is_ok() { Stage::Tracking } else { Stage::Reconnecting };
+                        } else {
+                            report.stage = if pausing && check.is_err() { Stage::Reconnecting } else { prior };
+                        }
+                        publish(*report);
+                        continue 'session;
                     }
                     response = &mut request => break response,
                     _ = sample.tick() => {
@@ -484,9 +335,7 @@ async fn drive(
         match reply {
             Ok(Reply::Accepted(id)) => {
                 task_id = Some(id);
-                if rawblue {
-                    receiver.evidence.expect_task(id);
-                }
+                receiver.evidence.expect_task(id);
                 report.task_id = Some(id);
                 receiver
                     .trace
@@ -494,8 +343,9 @@ async fn drive(
                 report.stage = Stage::Waiting;
             }
             Ok(Reply::Progress(None)) => {
-                // Keep the original first retry delay and inactivity deadline.
-                failures += 1;
+                // Back off without recording a failed poll or refreshing the inactivity deadline.
+                backoff += 1;
+                report.fault = None;
                 report.stage = Stage::Initializing;
             }
             Ok(Reply::Progress(Some(progress))) => {
@@ -511,58 +361,39 @@ async fn drive(
                     if let Some(t) = pause_started.take() {
                         paused_total += t.elapsed();
                     }
-                    receiver.evidence.terminal(progress);
+                    receiver.evidence.terminal();
                     report.stage = Stage::Draining;
                     report.rate = 0;
                     report.fault = None;
                     publish(*report);
                     if receiver.automatic {
-                        let mut extra = 2;
-                        loop {
-                            // Keep serving late ranges while checking for a delayed task error.
-                            let verify = async {
-                                time::sleep(Duration::from_secs(4)).await;
-                                receiver
-                                    .progress(task_id.unwrap(), false)
-                                    .await?
-                                    .ok_or(Fault::Protocol)
-                            };
-                            let before = receiver.evidence.polls();
-                            let second = tokio::select! {
-                                biased;
-                                _ = &mut *cancel => break 'session Err(Fault::Cancelled),
-                                reply = verify => reply,
-                            };
-                            if tracked
-                                && extra > 0
-                                && let Ok(next) = &second
-                                && next.percent == 100.0
-                                && receiver.evidence.transitional_pair(before)
-                            {
-                                extra -= 1;
-                                receiver.evidence.terminal(*next);
-                                continue;
-                            }
+                        // Keep serving late ranges while checking for a delayed task error.
+                        let verify = async {
+                            time::sleep(Duration::from_secs(4)).await;
                             receiver
-                                .evidence
-                                .confirmation(before, second.as_ref().ok().copied());
-                            let exact = |p: &crate::rpi::Progress| {
-                                p.received == Some(expected) && p.total == Some(expected)
-                            };
-                            match second {
-                                Ok(next) if next.percent < 100.0 => {
-                                    report.progress = Some(next);
-                                    report.stage = Stage::Tracking;
-                                    publish(*report);
-                                    continue 'session;
-                                }
-                                Ok(next) => {
-                                    report.advance = !rawblue && exact(&progress) && exact(&next)
-                                }
-                                Err(e @ Fault::ConsoleError(_)) => break 'session Err(e),
-                                Err(_) => break 'session Err(Fault::ProgressUnavailable),
+                                .progress(task_id.unwrap(), false)
+                                .await?
+                                .ok_or(Fault::Protocol)
+                        };
+                        let before = receiver.evidence.polls();
+                        let second = tokio::select! {
+                            biased;
+                            _ = &mut *cancel => break 'session Err(Fault::Cancelled),
+                            reply = verify => reply,
+                        };
+                        receiver
+                            .evidence
+                            .confirmation(before, second.as_ref().ok().copied());
+                        match second {
+                            Ok(next) if next.percent < 100.0 => {
+                                report.progress = Some(next);
+                                report.stage = Stage::Tracking;
+                                publish(*report);
+                                continue 'session;
                             }
-                            break;
+                            Ok(_) => {}
+                            Err(e @ Fault::ConsoleError(_)) => break 'session Err(e),
+                            Err(_) => break 'session Err(Fault::ProgressUnavailable),
                         }
                     }
                     receiver.evidence.drain("in_progress");
@@ -582,7 +413,7 @@ async fn drive(
                     report.stage = Stage::Tracking;
                     report.fault = None;
                 }
-                failures = 0;
+                backoff = 0;
             }
             Err(e) if task_id.is_none() => {
                 receiver.trace.emit(|| format!("install result={e:?}"));
@@ -590,16 +421,15 @@ async fn drive(
             }
             Err(e @ Fault::ConsoleError(_)) => break Err(e),
             Err(e) if report.stage == Stage::Paused => {
-                failures += 1;
-                pause_unresolved = true;
+                backoff += 1;
+                receiver.evidence.unresolved_control();
                 report.control_fault = Some(e);
                 report.rate = 0;
                 active = Instant::now();
             }
             Err(e) => {
-                tracked = false;
                 receiver.evidence.native_poll_failed();
-                failures += 1;
+                backoff += 1;
                 report.stage = Stage::Reconnecting;
                 report.fault = Some(if matches!(e, Fault::Rejected) {
                     Fault::ProgressUnavailable
@@ -612,18 +442,7 @@ async fn drive(
     };
     report.served = server.bytes();
     report.sample_requests(&server);
-    let clean_session = result.is_ok() && report.served >= expected && report.not_found == 0;
-    if pause_unresolved {
-        receiver.evidence.unresolved_control();
-    }
-    report.advance = clean_session
-        && receiver.automatic
-        && !pause_unresolved
-        && if rawblue {
-            tracked && receiver.evidence.verified_complete(report.served)
-        } else {
-            receiver.evidence.native_clean() && report.advance
-        };
+    report.advance = result.is_ok() && receiver.automatic && receiver.evidence.verified_complete();
     drop(server);
     if result != Err(Fault::Cancelled) {
         return result;

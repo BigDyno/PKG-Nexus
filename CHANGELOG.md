@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 · Transfer Reliability · Publication pending
+
+- Classic and RawBlue share automatic progression through games and updates. Nexus confirms complete, error-free byte counts on the same task, including small updates that finish immediately.
+- Repeated valid initialization replies keep the queue eligible to advance. Unexpected resets after progress still require review.
+- Live pause and resume retain the original task and reconcile cumulative or remaining-byte counters. Restoring a saved queue after closing the app brings back pending work. Restarting an interrupted transfer begins at byte zero.
+- Overlapping or interrupted reads alone no longer stop a verified transfer. Missing bytes, receiver errors, failed saves and Stop After Current still prevent automatic progression.
+
+See the [release notes](docs/release/v1.2.1/RELEASE-NOTES.md) for receiver testing and limitations.
+
 ## 1.2.0 · 2026-12-19
 
 - Restore pending work from a saved queue. Review uncertain attempts, locate moved sources and choose whether to restart. A restart requires a new Start and begins at byte zero.

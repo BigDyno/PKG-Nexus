@@ -131,7 +131,7 @@ pub(super) struct AttemptLog {
     number: u64,
     automatic: bool,
     pub evidence: Evidence,
-    pub report: Option<Report>,
+    report: Option<Report>,
     pub advanced: bool,
     reasons: Vec<&'static str>,
 }
@@ -164,83 +164,43 @@ impl AttemptLog {
         }
     }
 
-    pub(super) fn before_finish(&mut self, s: &Model, revision: u64, config: &Settings) {
+    pub(super) fn observe_queue(&mut self, s: &Model, revision: u64, config: &Settings) {
         if self.tx.is_none() {
             return;
         }
-        if s.queue.revision != revision {
-            self.note("queue_revision_changed")
-        }
-        if s.logged_stop_after || (s.queue.stopping && s.cancel.is_some()) {
-            self.note("stop_after_current")
-        }
-        if s.cancel.is_none() {
-            self.note("cancelled")
-        }
-        if s.confirming {
-            self.note("confirmation_pending")
-        }
-        if !s.prefs.settings.same_receiver(config) {
-            self.note("destination_changed")
+        for (condition, reason) in [
+            (s.queue.revision != revision, "queue_revision_changed"),
+            (
+                s.logged_stop_after || (s.queue.stopping && s.cancel.is_some()),
+                "stop_after_current",
+            ),
+            (s.confirming, "confirmation_pending"),
+            (s.closing, "closing"),
+            (
+                !s.prefs.settings.same_receiver(config),
+                "destination_changed",
+            ),
+            (
+                config.automatic != s.prefs.settings.automatic,
+                "settings_changed",
+            ),
+        ] {
+            if condition {
+                self.note(reason);
+            }
         }
     }
 
-    pub(super) fn after_finish(
-        &mut self,
-        s: &Model,
-        revision: u64,
-        config: &Settings,
-        report: Report,
-    ) {
-        if self.tx.is_none() {
-            return;
-        }
-        if s.closing {
-            self.note("closing")
-        }
-        if s.logged_stop_after {
-            self.note("stop_after_current")
-        }
-        if s.confirming {
-            self.note("confirmation_pending")
-        }
-        if s.queue.revision != revision {
-            self.note("queue_revision_changed")
-        }
-        if s.persistence.status() != persistence::Storage::Ready {
-            self.note("storage_not_ready")
-        }
-        if !config.automatic {
-            self.note("manual_mode")
-        }
-        if config.automatic != s.prefs.settings.automatic {
-            self.note("settings_changed")
-        }
-        if !s.prefs.settings.same_receiver(config) {
-            self.note("destination_changed")
+    pub(super) fn terminal(&mut self, report: Report) {
+        self.report = Some(report);
+        if !self.automatic {
+            self.note("manual_mode");
         }
         if !report.advance {
-            self.note("engine_withheld")
+            self.note("engine_withheld");
         }
         if report.control_fault.is_some() {
-            self.note("control_fault")
-        }
-        if s.queue.blocked.is_some() {
-            self.note("blocked")
-        }
-        match s.queue.next_pending() {
-            None => self.note("no_remaining_packages"),
-            Some(id) => {
-                if s.retry_authorized.contains(&id) {
-                    self.note("reviewed_retry")
-                }
-                if !s.queue.paused {
-                    self.note("queue_not_paused")
-                }
-                if s.queue.paused && !s.config.as_ref().is_some_and(|c| c.same_receiver(config)) {
-                    self.note("destination_changed")
-                }
-            }
+            self.note("control_fault");
         }
     }
 }

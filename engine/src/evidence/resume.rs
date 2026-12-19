@@ -1,18 +1,18 @@
-//! Live task coordinates. A new total identifies a candidate segment, never
-//! proof of receipt. Coverage verifies it independently of poll/GET order.
-use super::{Evidence, Progress, Sample, Value, coverage::Coverage};
+//! Native commands keep the same task and listener. Only an acknowledged
+//! resume authorizes a change in the receiver's counter origin.
+use super::{Evidence, Progress, Sample};
 use std::fmt::Write;
 
 #[derive(Default)]
 pub(super) struct Native {
-    extent: u64,
+    pub(super) extent: u64,
     pub(super) task: Option<u64>,
-    active: bool,
+    pub(super) established: bool,
     pub(super) veto: Option<&'static str>,
     pub(super) frozen: Option<u64>,
     pending: Option<u64>,
     pub(super) base: u64,
-    pub(super) cycles: u64,
+    cycles: u64,
     rebases: u64,
 }
 
@@ -21,17 +21,7 @@ impl Native {
         self.veto.get_or_insert(reason);
     }
 
-    pub(super) fn observe(&mut self, v: &Value, sample: &Sample, http: &mut Coverage) -> bool {
-        if self.task.is_some_and(|id| !super::task_matches(v, id)) {
-            self.reject("task_identity_conflict");
-        }
-        if !self.active {
-            return false;
-        }
-        let (Some(n), Some(length)) = (sample.counters[1], sample.counters[4]) else {
-            self.reject("missing_receiver_counters");
-            return false;
-        };
+    pub(super) fn observe(&mut self, n: u64, length: u64) -> bool {
         if length == self.extent - self.base {
             let pos = self.base.checked_add(n);
             if self.frozen.is_some() && pos != self.frozen {
@@ -58,38 +48,22 @@ impl Native {
         };
         self.base = candidate;
         self.rebases += 1;
-        http.rebased(candidate);
         true
     }
 
     pub(super) fn describe(&self, out: &mut String, last: &Sample) {
-        if self.active {
-            let logical = last.counters[1].and_then(|n| self.base.checked_add(n));
+        if self.frozen.is_some() || self.cycles > 0 {
+            let logical = last.received.and_then(|n| self.base.checked_add(n));
             let _ = write!(
                 out,
                 "\n  native resumes={} rebases={} image_base={} raw={:?}/{:?} logical={logical:?}/{}",
-                self.cycles,
-                self.rebases,
-                self.base,
-                last.counters[1],
-                last.counters[4],
-                self.extent
+                self.cycles, self.rebases, self.base, last.received, last.length, self.extent
             );
         }
     }
 }
 
 impl Evidence {
-    pub(crate) fn native_transfer(&mut self, size: u64, offset: Option<u64>) {
-        if !self.enabled() {
-            *self = Self::new(size)
-        }
-        self.update(|s| {
-            s.native.extent = size - offset.unwrap_or(0);
-            s.http.boundary = Some(offset.unwrap_or(0));
-        });
-    }
-
     pub(crate) fn expect_task(&self, id: u64) {
         self.update(|s| {
             if id == 0 || s.native.task.replace(id).is_some() {
@@ -98,34 +72,13 @@ impl Evidence {
         });
     }
 
-    pub(crate) fn pause_requested(&self) {
-        self.update(|s| {
-            if s.native.extent != 0 {
-                s.native.active = true;
-                s.native.pending = None;
-                s.http.begin_pause();
-            }
-        });
-    }
-
-    pub(crate) fn pause_failed(&self) {
-        self.update(|s| s.http.abort_pause())
-    }
-
     pub(crate) fn paused(&self, p: Progress) {
         self.update(|s| {
             let c = &mut s.native;
+            c.pending = None;
             c.frozen = p.received;
             if p.total != Some(c.extent) || p.received.is_none_or(|n| n >= c.extent) {
                 c.reject("invalid_pause_observation");
-            }
-        });
-    }
-
-    pub(crate) fn resume_requested(&self) {
-        self.update(|s| {
-            if let Some(at) = s.native.frozen {
-                s.http.begin_resume(at)
             }
         });
     }
@@ -143,11 +96,7 @@ impl Evidence {
     }
 
     pub(crate) fn native_poll_failed(&self) {
-        self.update(|s| {
-            if s.native.extent != 0 {
-                s.native.reject("progress_unavailable")
-            }
-        });
+        self.update(|s| s.native.reject("progress_unavailable"));
     }
 
     pub(crate) fn unresolved_control(&self) {
@@ -166,18 +115,9 @@ impl Evidence {
             {
                 p.received = Some(n);
                 p.total = Some(c.extent);
-                p.percent = 100.0 * n as f64 / c.extent as f64;
+                p.percent = Progress::byte_percent(n, c.extent);
             }
         });
         p
-    }
-
-    pub(crate) fn native_clean(&self) -> bool {
-        let mut ok = !self.enabled();
-        self.update(|s| {
-            let c = &s.native;
-            ok = c.veto.is_none() && (!c.active || c.task.is_some());
-        });
-        ok
     }
 }
