@@ -9,3 +9,7 @@ Start with a small reproducible example. For suspected security issues follow [t
 5. In a pull request describe the issue, change, tests and known limitations. Provide attribution, license terms and provenance for third-party material. Submit only contributions you can license under the project's [MIT license](LICENSE).
 
 CI uses a read-only Windows job. It neither publishes builds nor authorizes a real console test.
+
+## GitHub release titles
+
+Use `PKG Nexus vX.Y.Z — PS4 PKG Sender for Windows` for the GitHub release title. Replace `vX.Y.Z` with the actual tag and put the release theme (for example, **Transfer Reliability**) at the top of the notes. This convention applies to future releases only. Keep tags, archive names and checksum filenames consistent with the existing packaging process.

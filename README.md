@@ -1,18 +1,23 @@
 <img src="branding/nexus.svg" width="72" alt="PKG Nexus folded N">
 
-# PKG Nexus — PS4 Remote Package Installer Sender for Windows
+# PKG Nexus — PS4 PKG Sender for Windows
 
-**Windows x64 · v1.2.1 · Transfer Reliability · Rust + Tauri**
+**Free · Open source · Portable · Windows x64**
 
-**Pause an active transfer, advance through a queue and recover unfinished work.** The Windows executable includes the static WebView2 loader. Microsoft Edge WebView2 Runtime remains required. See the [v1.2.1 release notes](docs/release/v1.2.1/RELEASE-NOTES.md).
+Send legally obtained single-file PKGs and homebrew from your Windows PC to a PlayStation 4 over a trusted local network. PKG Nexus runs on your PC. Your PS4 needs a compatible Remote Package Installer (RPI) receiver.
+
+**[Download for Windows](https://github.com/BigDyno/PKG-Nexus/releases/latest)** · [Setup guide](https://pkg-nexus.dvdata.ca/guide/) · [PS4 receivers](https://pkg-nexus.dvdata.ca/receivers/) · [Official website](https://pkg-nexus.dvdata.ca/) · [All releases](https://github.com/BigDyno/PKG-Nexus/releases)
+
+- Discover your PS4 and connect to Flatz Classic or rawblue33.
+- Queue base games, updates and add-ons. Review dependency warnings and enable **Auto advance** when you want hands-free transfers.
+- Track live progress, pause and resume an active task, or restore pending items after restarting Nexus.
+
+**v1.2.1 · Transfer Reliability · Rust + Tauri**  
+[Release notes](docs/release/v1.2.1/RELEASE-NOTES.md) · [Package and checksums](docs/release/v1.2.1/RELEASE-NOTES.md#windows-x64-package) · [Download centre](https://pkg-nexus.dvdata.ca/download/)
+
+The executable includes the static WebView2 loader. Microsoft Edge WebView2 Runtime remains required.
 
 **Automatic Console Check is on by default.** Disable it under Settings → Console intelligence before verification if you want manual checks only. Checks send queued title IDs to the selected receiver over unencrypted LAN HTTP. See the [v1.1.0 release notes](docs/release/RELEASE-NOTES.md) for changes and limitations. Screenshots below show v1.1.0 with fictional demonstration data.
-
-**[Official website](https://pkg-nexus.dvdata.ca/)** · [Download centre](https://pkg-nexus.dvdata.ca/download/) · [Setup guide](https://pkg-nexus.dvdata.ca/guide/) · [GitHub releases](https://github.com/BigDyno/PKG-Nexus/releases)
-
-PKG Nexus sends legally obtained single-file PS4 packages and homebrew from a Windows PC to a compatible Remote Package Installer (RPI) on your console. Build a queue, review its order and monitor each transfer over a trusted private network.
-
-[Latest published release](https://github.com/BigDyno/PKG-Nexus/releases/latest) · [v1.2.1 package and checksums](docs/release/v1.2.1/RELEASE-NOTES.md#windows-x64-package)
 
 ![PKG Nexus v1.1.0 dashboard with a verified receiver and demonstration queue](docs/screenshots/v1.1.0/dashboard.png)
 
@@ -55,9 +60,15 @@ Classic and RawBlue now use the same rules for moving from one game or update to
 
 All seven screenshots show the released production frontend rendered with simulated IPC, fictional package and console data, and original demonstration artwork. Transfer metrics are illustrative, not measured performance. No console was contacted during screenshot capture.
 
-## Requirements and receivers
+<a id="requirements-and-receivers"></a>
+
+## System requirements and supported PS4 Remote Package Installers
 
 Windows x64 with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section), a trusted private IPv4 subnet and a PS4 running a compatible receiver. The Windows validation host reported build 26300 x64. No specific firmware support or comprehensive Windows version matrix is claimed. The sender uses bundled assets and requires no account. WebView2 installation and updates may require Internet access.
+
+### Flatz and rawblue33 configuration
+
+Follow the [Flatz Classic setup](https://pkg-nexus.dvdata.ca/receivers/#flatz) or [rawblue33 setup](https://pkg-nexus.dvdata.ca/receivers/#rawblue33). If your receiver shows a different port, use the one on the console.
 
 | Receiver | PKG Nexus profile | Port | Evidence |
 | --- | --- | --- | --- |
@@ -70,9 +81,11 @@ Windows x64 with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.c
 
 The rebuilt v1.2.1 executable was validated locally. The physical results above apply to the indicated builds. See the [protocol notes](docs/architecture/ARCHITECTURE.md) and [physical validation record](docs/release/PHYSICAL-VALIDATION.md) for the limits of this evidence.
 
-## Install and transfer
+<a id="install-and-transfer"></a>
 
-1. Once published, obtain `PKG-Nexus-v1.2.1-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.2.1 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.2.1). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
+## How to send PKG files from PC to PS4
+
+1. Download `PKG-Nexus-v1.2.1-windows-x64.zip` and `SHA256SUMS.txt` from the [v1.2.1 release](https://github.com/BigDyno/PKG-Nexus/releases/tag/v1.2.1). Compare the ZIP hash with a trusted copy of the manifest. The executable is unsigned. [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may show a warning. Leave protections on and stop if you cannot verify the source.
 2. Extract the entire ZIP to a new folder you control. Keep the license and notices. No adjacent DLL is needed. Run the executable as a normal user. No development tools or installer are required.
 3. Open **Console**, choose the PC interface on the PS4's private subnet, choose **Discover Console** and verify the selected result, or enter the console IP, receiver and port manually and choose **Test connection**. The verification time records a past check.
 4. Use **Add files**, **Scan folder** or drag and drop. Review folder matches before adding them. Enable recursive scanning in Settings if needed. Right-click a row or press Shift+F10 for details and actions.
@@ -84,6 +97,8 @@ To check the ZIP in PowerShell, run
 ```powershell
 Get-FileHash .\PKG-Nexus-v1.2.1-windows-x64.zip -Algorithm SHA256
 ```
+
+### Transfer performance
 
 Use local drives or a trusted SMB share accessible to the current Windows account. PKG Nexus streams directly from the selected file. Speed depends on source storage, network conditions and receiver behavior. Keep the share connected during transfer.
 
@@ -129,7 +144,22 @@ The bar, received bytes and ETA reflect RPI data. A dash indicates unavailable d
 
 While the session is live the receiver may request byte ranges again. Closing the app ends local sharing and cannot guarantee remote cancellation. Keep `queue.json`, its backup, recovery copies and `settings.json` private. They can contain paths, console addresses and attempt metadata. The standard activity log is `%LOCALAPPDATA%\local.pkgnexus.desktop\diagnostic.log`. Startup never scans for receivers or submits packages.
 
-## Troubleshooting
+## Frequently asked questions
+
+**Do I need both receivers?**  
+No. Run one receiver on the PS4. Select **Classic** for Flatz v1.02 or **rawblue33** for V3.58.
+
+**Can I resume after closing Nexus?**  
+Pause and resume work while Nexus stays open. After a restart, restore the queue and review interrupted items on the PS4 before deciding which ones to send again.
+
+**Does 100% mean the package is installed?**  
+It means the receiver reported transfer completion. Check **Downloads** on the PS4 for the installation result.
+
+<a id="troubleshooting"></a>
+
+## PS4 PKG sender troubleshooting
+
+[Step-by-step connection and transfer checks](https://pkg-nexus.dvdata.ca/guide/#troubleshooting)
 
 | Symptom | First check |
 | --- | --- |
